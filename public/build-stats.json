@@ -1,0 +1,130 @@
+{
+  "generatedAt": "2026-12-28T08:55:29.018Z",
+  "totals": {
+    "rawBytes": 4644056,
+    "gzipBytes": 1438529,
+    "jsWasmRawBytes": 4632721,
+    "jsWasmGzipBytes": 1435356,
+    "initialBootRawBytes": 3801415,
+    "initialBootGzipBytes": 1104512,
+    "lazyRawBytes": 842641,
+    "lazyGzipBytes": 334017,
+    "lazyPathTracerBytes": 208339,
+    "initialContainsPathTracer": false
+  },
+  "categories": {
+    "js": {
+      "rawBytes": 2077556,
+      "gzipBytes": 434660,
+      "count": 9
+    },
+    "css": {
+      "rawBytes": 9947,
+      "gzipBytes": 2496,
+      "count": 1
+    },
+    "wasm": {
+      "rawBytes": 2555165,
+      "gzipBytes": 1000696,
+      "count": 2
+    },
+    "other": {
+      "rawBytes": 1388,
+      "gzipBytes": 677,
+      "count": 1
+    }
+  },
+  "files": [
+    {
+      "path": "assets/OrbitControls-cw6-GyrY.js",
+      "kind": "js",
+      "rawBytes": 20086,
+      "gzipBytes": 4382,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/__vite-browser-external-BseQrgsd.js",
+      "kind": "js",
+      "rawBytes": 98,
+      "gzipBytes": 112,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/index-BglWRx6F.css",
+      "kind": "css",
+      "rawBytes": 9947,
+      "gzipBytes": 2496,
+      "tier": "initial"
+    },
+    {
+      "path": "assets/index-DhlEyf0w.js",
+      "kind": "js",
+      "rawBytes": 183608,
+      "gzipBytes": 58194,
+      "tier": "initial"
+    },
+    {
+      "path": "assets/jolt-physics.wasm-s0LRDNPg.wasm",
+      "kind": "wasm",
+      "rawBytes": 2027832,
+      "gzipBytes": 753161,
+      "tier": "initial"
+    },
+    {
+      "path": "assets/jolt-wasm-CqVV4tFP.js",
+      "kind": "js",
+      "rawBytes": 937585,
+      "gzipBytes": 134572,
+      "tier": "initial"
+    },
+    {
+      "path": "assets/postprocessing-Cj03DE17.js",
+      "kind": "js",
+      "rawBytes": 640465,
+      "gzipBytes": 155056,
+      "tier": "initial"
+    },
+    {
+      "path": "assets/rolldown-runtime-Dl_DZoUm.js",
+      "kind": "js",
+      "rawBytes": 590,
+      "gzipBytes": 356,
+      "tier": "initial"
+    },
+    {
+      "path": "assets/src-wkVeZ3ZV.js",
+      "kind": "js",
+      "rawBytes": 208339,
+      "gzipBytes": 59041,
+      "tier": "lazy"
+    },
+    {
+      "path": "decoders/basis/basis_transcoder.js",
+      "kind": "js",
+      "rawBytes": 57529,
+      "gzipBytes": 15143,
+      "tier": "lazy"
+    },
+    {
+      "path": "decoders/basis/basis_transcoder.wasm",
+      "kind": "wasm",
+      "rawBytes": 527333,
+      "gzipBytes": 247535,
+      "tier": "lazy"
+    },
+    {
+      "path": "decoders/meshopt/meshopt_decoder.module.js",
+      "kind": "js",
+      "rawBytes": 29256,
+      "gzipBytes": 7804,
+      "tier": "lazy"
+    },
+    {
+      "path": "index.html",
+      "kind": "other",
+      "rawBytes": 1388,
+      "gzipBytes": 677,
+      "tier": "initial"
+    }
+  ]
+}

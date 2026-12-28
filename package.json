@@ -1,0 +1,29 @@
+{
+  "name": "arctic-rally",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/report-bundle-size.mjs",
+    "build:analyze": "ANALYZE=1 npm run build",
+    "optimize:assets": "node scripts/optimize-assets.mjs",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "keywords": [],
+  "type": "module",
+  "dependencies": {
+    "jolt-physics": "^1.1.2",
+    "postprocessing": "^6.39.6",
+    "three": "^0.187.0",
+    "three-gpu-pathtracer": "^0.0.24",
+    "three-mesh-bvh": "^0.9.18"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "rollup-plugin-visualizer": "^7.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
