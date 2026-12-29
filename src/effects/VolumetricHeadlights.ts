@@ -293,6 +293,7 @@ export class VolumetricHeadlights {
           uVolumetricLightsEnabled: ShaderUniformBus.uVolumetricLightsEnabled,
         },
         transparent: true,
+        premultipliedAlpha: true,
         depthTest: false,
         depthWrite: false,
         blending: THREE.AdditiveBlending,

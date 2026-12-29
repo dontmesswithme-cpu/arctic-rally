@@ -40,7 +40,26 @@ export class InputManager {
     cameraPressed: false,
   };
 
+  private paused = false;
+
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) {
+      this.keys.clear();
+      this.clearTouch();
+    }
+    this.resetLatched = false;
+    this.cameraLatched = false;
+  }
+
+  private isInteractiveTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'SUMMARY';
+  }
+
   private readonly onKeyDownBound = (e: KeyboardEvent): void => {
+    if (this.paused || this.isInteractiveTarget(e.target)) return;
     const code = e.code;
     if (
       code === 'ArrowUp' ||
@@ -117,9 +136,9 @@ export class InputManager {
     let handbrake = this.keys.has('Space');
     let boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('KeyB');
 
-    // Merge touch controls (Asphalt 8 style)
+    // Merge touch controls (yield touch auto-accel if keyboard brake is pressed on hybrid devices)
     if (this.touch.active) {
-      if (this.touch.throttle > throttle) throttle = this.touch.throttle;
+      if (brake <= 0 && this.touch.throttle > throttle) throttle = this.touch.throttle;
       if (this.touch.brake > brake) brake = this.touch.brake;
       if (Math.abs(this.touch.steer) > Math.abs(steer)) steer = this.touch.steer;
       if (this.touch.handbrake) handbrake = true;
@@ -127,13 +146,19 @@ export class InputManager {
     }
 
     // Optional first connected gamepad (zero allocations: index access only)
-    const gamepads = navigator.getGamepads ? navigator.getGamepads() : null;
+    let gamepads: (Gamepad | null)[] | null = null;
+    try {
+      gamepads = navigator.getGamepads ? navigator.getGamepads() : null;
+    } catch {
+      gamepads = null;
+    }
     if (gamepads) {
       const gp = gamepads[0];
       if (gp && gp.connected) {
         const ax0 = gp.axes[0] ?? 0;
-        if (Math.abs(ax0) > 0.08) {
-          steer = -Math.max(-1, Math.min(1, ax0));
+        const clampedAx = -Math.max(-1, Math.min(1, ax0));
+        if (Math.abs(ax0) > 0.08 && Math.abs(clampedAx) > Math.abs(steer)) {
+          steer = clampedAx;
         }
         const rt = gp.buttons[7]?.value ?? 0;
         const lt = gp.buttons[6]?.value ?? 0;

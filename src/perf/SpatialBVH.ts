@@ -357,9 +357,13 @@ export function buildWorldSpatialBVH(groups: THREE.Object3D[]): SpatialBVH {
       if (tmpBox.isEmpty()) continue;
 
       const isOccluder =
-        child.name.startsWith('TownBuildings') ||
-        child.name.startsWith('TunnelRoofs') ||
-        child.name.startsWith('TunnelArches');
+        !(child instanceof THREE.InstancedMesh) &&
+        (child.name.startsWith('TownBuildings') ||
+          child.name.startsWith('TunnelRoofs') ||
+          child.name.startsWith('TunnelArches') ||
+          child.name.startsWith('TownCabinA') ||
+          child.name.startsWith('TownGarageB') ||
+          child.name.startsWith('TownWarehouseC'));
 
       items.push({
         id: nextId++,

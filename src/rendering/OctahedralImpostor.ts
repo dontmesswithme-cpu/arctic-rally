@@ -9,6 +9,7 @@ export interface OctahedralImpostorSystem {
   enabled: boolean;
   setEnabled(on: boolean): void;
   setDistanceRange(minDist: number, maxDist: number): void;
+  setFog(colorHex: number, density: number): void;
   getAtlasStats(): { archetypes: number; grid: number; framesPerArchetype: number; activeImpostors: number };
   update(cameraPos: THREE.Vector3): void;
   dispose(): void;
@@ -130,8 +131,6 @@ function bakeOctahedralAtlases(
   const dir = new THREE.Vector3();
   const savedMaterials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
   const tempMats: THREE.Material[] = [];
-  const normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
-
   const makeCutoutNormalMat = (map: THREE.Texture, alphaTest: number): THREE.ShaderMaterial => {
     const sm = new THREE.ShaderMaterial({
       uniforms: {
@@ -140,10 +139,10 @@ function bakeOctahedralAtlases(
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
-        varying vec3 vNorm;
+        varying vec3 vWorldNorm;
         void main() {
           vUv = uv;
-          vNorm = normalize(normalMatrix * normal);
+          vWorldNorm = normalize(mat3(modelMatrix) * normal);
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
       `,
@@ -151,10 +150,11 @@ function bakeOctahedralAtlases(
         uniform sampler2D uMap;
         uniform float uAlphaTest;
         varying vec2 vUv;
-        varying vec3 vNorm;
+        varying vec3 vWorldNorm;
         void main() {
           if (texture2D(uMap, vUv).a < uAlphaTest) discard;
-          gl_FragColor = vec4(normalize(vNorm) * 0.5 + 0.5, 1.0);
+          vec3 wn = normalize(vWorldNorm) * (gl_FrontFacing ? 1.0 : -1.0);
+          gl_FragColor = vec4(wn * 0.5 + 0.5, 1.0);
         }
       `,
       side: THREE.DoubleSide,
@@ -162,6 +162,25 @@ function bakeOctahedralAtlases(
     tempMats.push(sm);
     return sm;
   };
+  // Solid world-space normal material matching makeCutoutNormalMat (no camera-glued view-space normals!)
+  const normalMat = new THREE.ShaderMaterial({
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldNorm;
+      void main() {
+        vWorldNorm = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vWorldNorm;
+      void main() {
+        vec3 wn = normalize(vWorldNorm) * (gl_FrontFacing ? 1.0 : -1.0);
+        gl_FragColor = vec4(wn * 0.5 + 0.5, 1.0);
+      }
+    `,
+    side: THREE.DoubleSide,
+  });
+  tempMats.push(normalMat);
 
   // Pass 1 setup: convert MeshStandardMaterial -> unlit MeshBasicMaterial so pure albedo bakes without double-lighting
   prototype.traverse((o) => {
@@ -452,6 +471,7 @@ export function buildOctahedralImpostors(
   // Unused boulderAtlas removed (saves 128 full render passes + 2x1024x1024 RTs on boot!)
   void realBoulderProto;
 
+  let impostorMat: THREE.ShaderMaterial | null = null;
   if (pineMatrices.length > 0) {
     srcCount = pineMatrices.length;
     srcPositions = new Float32Array(srcCount * 3);
@@ -485,6 +505,7 @@ export function buildOctahedralImpostors(
       },
       side: THREE.DoubleSide,
     });
+    impostorMat = mat;
     disposables.push(cardGeo, mat);
 
     impostorMesh = new THREE.InstancedMesh(cardGeo, mat, srcCount);
@@ -539,12 +560,28 @@ export function buildOctahedralImpostors(
       lastCam.set(Infinity, Infinity, Infinity);
     },
     setDistanceRange(minDist: number, maxDist: number) {
-      minDistSq = Math.max(0, minDist) * Math.max(0, minDist);
-      maxDistSq = Math.max(minDist, maxDist) * Math.max(minDist, maxDist);
+      const safeMin = Math.max(0, minDist);
+      const safeMax = Math.max(safeMin + 20, maxDist);
+      minDistSq = safeMin * safeMin;
+      maxDistSq = safeMax * safeMax;
+      if (impostorMat) {
+        const span = safeMax - safeMin;
+        const fadeInSpan = Math.min(70, Math.max(12, span * 0.14));
+        const fadeOutSpan = Math.min(170, Math.max(30, span * 0.22));
+        impostorMat.uniforms.uFadeInStart.value = safeMin;
+        impostorMat.uniforms.uFadeInEnd.value = safeMin + fadeInSpan;
+        impostorMat.uniforms.uFadeOutStart.value = Math.max(safeMin + fadeInSpan, safeMax - fadeOutSpan);
+        impostorMat.uniforms.uFadeOutEnd.value = safeMax;
+      }
       lastCam.set(Infinity, Infinity, Infinity);
     },
+    setFog(colorHex: number, density: number) {
+      if (!impostorMat) return;
+      impostorMat.uniforms.uFogColor.value.setHex(colorHex);
+      impostorMat.uniforms.uFogDensity.value = density;
+    },
     getAtlasStats: () => ({
-      archetypes: 2,
+      archetypes: 1,
       grid: ATLAS_GRID,
       framesPerArchetype: ATLAS_GRID * ATLAS_GRID,
       activeImpostors,

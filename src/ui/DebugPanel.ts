@@ -26,6 +26,7 @@ export interface DebugPanelCallbacks {
   onToggleLowSpecShadows?: (enabled: boolean) => string;
   getJobSystemStatus?: () => string;
   currentMode?: 'proving' | 'stage';
+  allowPhotoMode?: boolean;
 }
 
 /**
@@ -45,10 +46,12 @@ export class DebugPanel {
   private audioMuted = false;
 
   private readonly onKeyDownBound = (e: KeyboardEvent): void => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'F1') {
       e.preventDefault();
       this.details.open = !this.details.open;
     } else if (e.code === 'KeyP') {
+      if (this.callbacks.allowPhotoMode === false) return;
       e.preventDefault();
       this.togglePhotoMode();
     }

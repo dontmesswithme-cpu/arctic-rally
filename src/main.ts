@@ -431,8 +431,11 @@ async function boot(): Promise<void> {
       : null;
   const bvhDebug = spatialBVH?.createDebugWireframe(5) ?? null;
   if (bvhDebug) renderer.scene.add(bvhDebug.mesh);
-  const occlusionCuller = spatialBVH ? new OcclusionCuller(spatialBVH) : null;
+  const occlusionCuller = spatialBVH
+    ? new OcclusionCuller(spatialBVH, (obj) => sectorOcclusion?.isObjectVisible(obj) ?? true)
+    : null;
   if (occlusionCuller) occlusionCuller.enabled = activePreset.hiZEnabled;
+  let getProgressSRef = (): number => 0;
 
   const applyQualityPreset = (id: QualityPresetId, persist = true): void => {
     const preset = QUALITY_PRESETS[id];
@@ -461,12 +464,15 @@ async function boot(): Promise<void> {
     lodManager?.update(carWorldPos, renderer.camera.position, true);
 
     sectorOcclusion?.applyPreset(preset.pvs);
-    sectorOcclusion?.update(0);
+    sectorOcclusion?.update(getProgressSRef());
 
+    const fogColorHex = ShaderUniformBus.uHDRIEnabled.value >= 0.5 ? 0x2f435e : 0x20324a;
     octaImpostors?.setDistanceRange(preset.lod.impostorMinDist, preset.lod.impostorMaxDist);
+    octaImpostors?.setFog(fogColorHex, preset.fogDensity);
     octaImpostors?.update(renderer.camera.position);
 
     billboardStack?.setClassicBillboardsEnabled(preset.classicTreeBillboards);
+    billboardStack?.setFog(fogColorHex, preset.fogDensity);
     billboardStack?.update(renderer.camera.position);
   };
   applyQualityPreset(activePresetId, false);
@@ -506,7 +512,7 @@ async function boot(): Promise<void> {
   let lap = 1;
   let finished = false;
   let currentProgressS = 0;
-  let prevProgressS = 0;
+  getProgressSRef = () => currentProgressS;
   let currentSector = stageWorld ? stageWorld.splines.getSectorAtS(0) : null;
   const carHeadingFwd = new THREE.Vector3();
   const carHeadingQuat = new THREE.Quaternion();
@@ -522,7 +528,6 @@ async function boot(): Promise<void> {
     car.teleport({ x: pt.x, y: pt.y + 1.8, z: pt.z }, yaw);
     cameraRig.snapToCar(car);
     currentProgressS = clamped;
-    prevProgressS = clamped;
     currentSector = stageWorld.splines.getSectorAtS(clamped);
   };
 
@@ -563,7 +568,7 @@ async function boot(): Promise<void> {
         cameraRig.cycleMode();
       }
       if (snap.resetPressed) {
-        car.getWorldPosition(carWorldPos);
+        car.getPhysicsPosition(carWorldPos);
         const rp = world.getRespawnPoint(carWorldPos.x, carWorldPos.z);
         car.teleport(rp.pos, rp.yaw);
         cameraRig.snapToCar(car);
@@ -581,17 +586,16 @@ async function boot(): Promise<void> {
       stageTimeSec += dt;
       lapTimeSec += dt;
       if (stageWorld) {
-        car.getWorldPosition(carWorldPos);
+        car.getPhysicsPosition(carWorldPos);
         const q = stageWorld.splines.query(carWorldPos.x, carWorldPos.z);
         // Clean forward lap wrap check (prevents reversing across Start/Finish from counting a lap)
-        if (prevProgressS > 0.85 && q.s < 0.15 && lapTimeSec > 10.0) {
+        if (currentProgressS > 0.85 && q.s < 0.15 && lapTimeSec > 10.0) {
           if (bestLapSec === null || lapTimeSec < bestLapSec) {
             bestLapSec = lapTimeSec;
           }
           lap++;
           lapTimeSec = 0;
         }
-        prevProgressS = currentProgressS;
         currentProgressS = q.s;
         currentSector = stageWorld.splines.getSectorAtS(q.s);
       }
@@ -604,6 +608,9 @@ async function boot(): Promise<void> {
       if (hdriOn !== lastHdriEnabled) {
         lastHdriEnabled = hdriOn;
         eveningHdri.applyToggle(renderer.scene, hdriOn);
+        const fogColorHex = hdriOn ? 0x2f435e : 0x20324a;
+        octaImpostors?.setFog(fogColorHex, activePreset.fogDensity);
+        billboardStack?.setFog(fogColorHex, activePreset.fogDensity);
       }
       car.getWorldPosition(carWorldPos);
       sectorOcclusion?.update(currentProgressS);
@@ -619,7 +626,7 @@ async function boot(): Promise<void> {
     onSyncVisuals: (alpha, frameDt) => {
       if (engine.isPaused()) return;
       car.syncVisuals(alpha);
-      cameraRig.update(frameDt, car);
+      cameraRig.update(frameDt, car, sampleGroundY);
       renderer.camera.updateMatrixWorld();
       plasmaExhaust.update(frameDt, car, renderer.camera);
       particles.update(frameDt, car);
@@ -705,6 +712,7 @@ async function boot(): Promise<void> {
   let pauseMenuRef: PauseMenu | null = null;
   const debugPanel = new DebugPanel(uiRoot, telemetry, replayRecorder, {
     currentMode: mode,
+    allowPhotoMode: activePreset.allowPhotoMode,
     onSwitchMode: (nextMode) => {
       window.location.search = nextMode === 'proving' ? '?mode=proving' : '?mode=stage';
     },
@@ -858,12 +866,11 @@ async function boot(): Promise<void> {
       };
     },
     onPauseChange: (paused) => {
-      engine.setPaused(paused);
-      audioBus.setPaused(paused);
-      if (paused) {
-        input.clear();
-        touchControls.clearPointers();
-      }
+      engine.setPaused(paused || rotateOverlayVisible);
+      audioBus.setPaused(paused || rotateOverlayVisible);
+      input.setPaused(paused || rotateOverlayVisible);
+      input.clear();
+      touchControls.clearPointers();
       touchControls.setMutedVisual(audioBus.volumes.muted);
     },
     onRestart: () => {
@@ -912,7 +919,9 @@ async function boot(): Promise<void> {
       }
       audioBus.ctx?.suspend().catch(() => {});
     } else {
-      audioBus.ctx?.resume().catch(() => {});
+      if (!pauseMenu.isOpen() && !photoMode.isActive() && !rotateOverlayVisible) {
+        audioBus.ctx?.resume().catch(() => {});
+      }
       requestWakeLock();
     }
   };
@@ -929,14 +938,20 @@ async function boot(): Promise<void> {
   const contextReloadBtn = document.getElementById('context-reload-btn');
   const onContextLost = (e: Event): void => {
     e.preventDefault();
+    input.clear();
+    touchControls.clearPointers();
     engine.setPaused(true);
     engine.setRenderSuspended(true);
+    audioBus.setPaused(true);
     if (contextLostBanner) contextLostBanner.hidden = false;
   };
   const onContextRestored = (): void => {
     if (contextLostBanner) contextLostBanner.hidden = true;
+    if (photoMode.isActive()) return;
     engine.setRenderSuspended(false);
-    if (!pauseMenu.isOpen()) engine.setPaused(false);
+    const shouldStayPaused = pauseMenu.isOpen() || rotateOverlayVisible;
+    engine.setPaused(shouldStayPaused);
+    audioBus.setPaused(shouldStayPaused);
   };
   const onContextReloadClick = (): void => window.location.reload();
   canvas.addEventListener('webglcontextlost', onContextLost);
@@ -947,6 +962,7 @@ async function boot(): Promise<void> {
   const rotateOverlay = document.getElementById('rotate-overlay');
   const rotateDismissBtn = document.getElementById('rotate-dismiss-btn');
   let rotateDismissed = false;
+  let rotateOverlayVisible = false;
   let rotateSettleTimers: number[] = [];
   const syncRotatePrompt = (): void => {
     if (!rotateOverlay) return;
@@ -956,7 +972,19 @@ async function boot(): Promise<void> {
       touchControls.getSettings().enabled &&
       mqPortrait &&
       Math.min(vp.width, vp.height) <= 720;
-    rotateOverlay.hidden = rotateDismissed || !isPortraitPhone;
+    const shouldShow = !rotateDismissed && isPortraitPhone;
+    rotateOverlay.hidden = !shouldShow;
+    if (shouldShow !== rotateOverlayVisible) {
+      rotateOverlayVisible = shouldShow;
+      const shouldPause = shouldShow || pauseMenu.isOpen() || photoMode.isActive();
+      engine.setPaused(shouldPause);
+      audioBus.setPaused(shouldPause);
+      input.setPaused(shouldPause);
+      if (shouldPause) {
+        input.clear();
+        touchControls.clearPointers();
+      }
+    }
   };
   const onOrientationLayoutSync = (): void => {
     const run = (): void => {
@@ -976,6 +1004,11 @@ async function boot(): Promise<void> {
   const onRotateDismiss = (): void => {
     rotateDismissed = true;
     if (rotateOverlay) rotateOverlay.hidden = true;
+    rotateOverlayVisible = false;
+    const shouldPause = pauseMenu.isOpen() || photoMode.isActive();
+    engine.setPaused(shouldPause);
+    audioBus.setPaused(shouldPause);
+    input.setPaused(shouldPause);
     onOrientationLayoutSync();
   };
   rotateDismissBtn?.addEventListener('click', onRotateDismiss);

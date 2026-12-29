@@ -45,6 +45,9 @@ export class AudioBus {
     this.masterGain.connect(this.ctx.destination);
 
     this.applyGains();
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
     this.isUnlocked = true;
   }
 

@@ -52,6 +52,7 @@ const carPos = new THREE.Vector3();
 const carQuat = new THREE.Quaternion();
 const carVel = new THREE.Vector3();
 const carFwd = new THREE.Vector3();
+const carUp = new THREE.Vector3();
 const velDir = new THREE.Vector3();
 const desiredPos = new THREE.Vector3();
 const lookTarget = new THREE.Vector3();
@@ -189,13 +190,18 @@ export class CameraRig {
     this.initialized = true;
   }
 
-  update(dt: number, car: RallyCar): void {
+  update(
+    dt: number,
+    car: RallyCar,
+    sampleGroundY?: (x: number, z: number) => number,
+  ): void {
     const safeDt = Number.isFinite(dt) ? Math.min(0.05, Math.max(0.0001, dt)) : 1 / 60;
     car.getWorldPosition(carPos);
     car.getWorldQuaternion(carQuat);
     car.getLinearVelocity(carVel);
     this.lastCarQuat.copy(carQuat);
     carFwd.set(0, 0, 1).applyQuaternion(carQuat).normalize();
+    carUp.set(0, 1, 0).applyQuaternion(carQuat).normalize();
 
     const telem = car.getTelemetry();
     const speedT = THREE.MathUtils.clamp(telem.speedKmh / 195, 0, 1);
@@ -262,14 +268,12 @@ export class CameraRig {
     if (mode === 'hood') {
       localOffset.set(0, 0.96, 0.72).applyQuaternion(carQuat);
       this.camera.position.copy(carPos).add(localOffset);
-      lookTarget.copy(carPos).addScaledVector(carFwd, 24);
-      lookTarget.y += 0.55;
+      lookTarget.copy(carPos).addScaledVector(carFwd, 24).addScaledVector(carUp, 0.55);
       this.camera.lookAt(lookTarget);
     } else if (mode === 'bumper') {
       localOffset.set(0, 0.36, 2.24).applyQuaternion(carQuat);
       this.camera.position.copy(carPos).add(localOffset);
-      lookTarget.copy(carPos).addScaledVector(carFwd, 28);
-      lookTarget.y += 0.25;
+      lookTarget.copy(carPos).addScaledVector(carFwd, 28).addScaledVector(carUp, 0.25);
       this.camera.lookAt(lookTarget);
     } else {
       // Dynamic Chase camera with drift yaw lag
@@ -286,11 +290,17 @@ export class CameraRig {
       }
       desiredPos.y = 0;
       if (desiredPos.lengthSq() > 0.001) desiredPos.normalize();
+      else desiredPos.set(0, 0, 1);
 
       if (!this.initialized) {
         this.smoothedDir.copy(desiredPos);
       } else {
-        this.smoothedDir.lerp(desiredPos, 1 - Math.exp(-5.0 * safeDt)).normalize();
+        this.smoothedDir.lerp(desiredPos, 1 - Math.exp(-5.0 * safeDt));
+        if (this.smoothedDir.lengthSq() < 1e-4) {
+          this.smoothedDir.copy(desiredPos);
+        } else {
+          this.smoothedDir.normalize();
+        }
       }
 
       const followDist = telem.isBoosting ? 5.45 : THREE.MathUtils.lerp(4.45, 5.10, speedT);
@@ -300,6 +310,11 @@ export class CameraRig {
       desiredPos.x -= this.smoothedDir.x * followDist;
       desiredPos.z -= this.smoothedDir.z * followDist;
       desiredPos.y += followHeight;
+
+      if (sampleGroundY) {
+        const minY = sampleGroundY(desiredPos.x, desiredPos.z) + 0.65;
+        if (desiredPos.y < minY) desiredPos.y = minY;
+      }
 
       lookTarget.copy(carPos);
       lookTarget.x += carFwd.x * 6.2;
@@ -313,6 +328,10 @@ export class CameraRig {
       } else {
         const k = 1 - Math.exp(-8.5 * safeDt);
         this.currentPos.lerp(desiredPos, k);
+        if (sampleGroundY) {
+          const minCurY = sampleGroundY(this.currentPos.x, this.currentPos.z) + 0.55;
+          if (this.currentPos.y < minCurY) this.currentPos.y = minCurY;
+        }
         this.currentLook.lerp(lookTarget, 1 - Math.exp(-12.0 * safeDt));
       }
 

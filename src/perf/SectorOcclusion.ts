@@ -49,6 +49,7 @@ export class SectorOcclusion {
   private lastCell = -1;
   private visibleCount = 0;
   private occludedCount = 0;
+  private readonly pvsVisibleSet = new Set<THREE.Object3D>();
 
   constructor(
     splines: StageSplines,
@@ -154,26 +155,50 @@ export class SectorOcclusion {
    */
   update(progressS: number): void {
     const cell = Math.max(0, Math.min(CELL_COUNT - 1, Math.floor(progressS * CELL_COUNT)));
-    if (cell === this.lastCell) return;
+    if (cell === this.lastCell) {
+      this.restoreVisibility();
+      return;
+    }
     this.lastCell = cell;
 
     const bit = 1 << cell;
     let vis = 0;
     let occ = 0;
+    this.pvsVisibleSet.clear();
     for (let i = 0; i < this.items.length; i++) {
       const item = this.items[i];
       if (item.alwaysVisible) {
         item.obj.visible = true;
+        this.pvsVisibleSet.add(item.obj);
         vis++;
         continue;
       }
       const show = (item.pvsMask & bit) !== 0;
       item.obj.visible = show;
-      if (show) vis++;
-      else occ++;
+      if (show) {
+        this.pvsVisibleSet.add(item.obj);
+        vis++;
+      } else {
+        occ++;
+      }
     }
     this.visibleCount = vis;
     this.occludedCount = occ;
+  }
+
+  /** Restores PVS visibility flags before shadow passes so off-camera casters aren't left culled. */
+  restoreVisibility(): void {
+    if (this.lastCell < 0) return;
+    for (let i = 0; i < this.items.length; i++) {
+      const item = this.items[i];
+      item.obj.visible = item.alwaysVisible || this.pvsVisibleSet.has(item.obj);
+    }
+  }
+
+  /** Returns whether this object is permitted by the active PVS cell. */
+  isObjectVisible(obj: THREE.Object3D): boolean {
+    if (this.lastCell < 0) return true;
+    return this.pvsVisibleSet.has(obj);
   }
 
   getStats(): SectorOcclusionStats {

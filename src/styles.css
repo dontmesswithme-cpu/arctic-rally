@@ -29,6 +29,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -1209,21 +1213,33 @@ body.is-touch-ui .pause-btn kbd {
   display: none;
 }
 
-/* Touch Controls Container */
+/* Touch Controls Container — z-index: auto avoids trapping interactive HUD behind tap zones */
 .touch-controls {
   position: fixed;
   inset: 0;
-  z-index: 25;
   pointer-events: none;
   touch-action: none;
 }
 
-/* Asphalt 8 Tap-to-Steer full-height side zones */
+/* Asphalt 8 Tap-to-Steer full-height side zones (strictly behind HUD cards & buttons) */
 .touch-steer-zones {
   position: fixed;
   inset: 0;
+  z-index: 5;
   display: flex;
   pointer-events: none;
+}
+
+/* Ensure interactive HUD panels sit above tap-to-steer zones (5) but below pause (60) / rotate (90) */
+.rally-top-bar,
+.rally-hud,
+.minimap-hud {
+  z-index: 26;
+}
+
+.telemetry-hud,
+.debug-panel {
+  z-index: 32;
 }
 
 .touch-zone {
@@ -1690,7 +1706,7 @@ body.is-touch-ui .pause-btn kbd {
 
 /* Mobile Compact HUD layout (keeps thumb zones clean in landscape & narrow portrait) */
 @media (max-width: 960px), (max-height: 520px) {
-  .rally-top-bar {
+  body.is-touch-ui .rally-top-bar {
     left: max(10px, var(--safe-left));
     transform: none;
     padding: 5px 10px;
@@ -1700,16 +1716,16 @@ body.is-touch-ui .pause-btn kbd {
     overflow: hidden;
   }
 
-  .rally-sector-name {
+  body.is-touch-ui .rally-sector-name {
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .rally-progress-pill {
+  body.is-touch-ui .rally-progress-pill {
     display: none;
   }
 
-  .rally-hud {
+  body.is-touch-ui .rally-hud {
     top: max(58px, calc(48px + var(--safe-top)));
     right: max(12px, var(--safe-right));
     bottom: auto;
@@ -1724,39 +1740,54 @@ body.is-touch-ui .pause-btn kbd {
     width: 184px;
   }
 
-  .rally-speed {
+  body.is-touch-ui .rally-speed {
     font-size: 26px;
   }
 
-  .rally-unit {
+  body.is-touch-ui .rally-unit {
     font-size: 9px;
     margin-left: 3px;
   }
 
-  .rally-gear {
+  body.is-touch-ui .rally-gear {
     width: 26px;
     height: 26px;
     font-size: 14px;
     border-radius: 6px;
   }
 
-  .rally-sub-row,
-  .rally-meta-row {
+  body.is-touch-ui .rally-sub-row,
+  body.is-touch-ui .rally-meta-row {
     font-size: 8.5px;
   }
 
-  .rally-bar-track {
+  body.is-touch-ui .rally-bar-track {
     height: 4px;
     margin-bottom: 5px;
   }
 
-  .minimap-hud {
+  body.is-touch-ui .minimap-hud {
     top: max(58px, calc(48px + var(--safe-top)));
     left: max(10px, var(--safe-left));
     bottom: auto;
     padding: 4px 5px 5px;
     transform-origin: top left;
     transform: scale(0.66);
+  }
+
+  body.is-touch-ui .telemetry-hud {
+    top: max(56px, calc(46px + var(--safe-top)));
+    left: max(10px, var(--safe-left));
+    width: min(260px, calc(100% - 20px - var(--safe-left) - var(--safe-right)));
+    max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));
+    overflow-y: auto;
+  }
+
+  body.is-touch-ui .debug-panel {
+    top: max(56px, calc(46px + var(--safe-top)));
+    right: max(10px, var(--safe-right));
+    width: min(280px, calc(100% - 20px - var(--safe-left) - var(--safe-right)));
+    max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));
   }
 
   .pause-card {

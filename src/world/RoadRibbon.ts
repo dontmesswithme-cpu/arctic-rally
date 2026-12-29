@@ -1148,6 +1148,8 @@ export function buildRoadRibbon(
         const wx = curr.x + curr.nx * side * offset;
         const wz = curr.z + curr.nz * side * offset;
         const ts = sampleTerrain(wx, wz);
+        // Skip outdoor marker stakes inside the enclosed Sector 3 rock tunnel bore
+        if (ts.progressS >= 0.44 && ts.progressS <= 0.525) continue;
         // Skip stakes sitting inside any overlapping branch road junction
         if (ts.roadDistance < curr.halfW + 0.45) continue;
         stakePositions.push({ x: wx, y: ts.height, z: wz, nx: curr.nx, nz: curr.nz, side });

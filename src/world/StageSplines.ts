@@ -222,8 +222,8 @@ export class StageSplines {
     makeBranch(1, 'Glacier High Ice Shelf', SectorId.GlacierSummit, 0.05, 0.16, -1, 52, 5, 5.6, SURFACE_IDS.GLARE_ICE);
     // Sector 2: Logging shortcut through pines (inside bend)
     makeBranch(2, 'Logging Shortcut', SectorId.PineForest, 0.23, 0.34, 1, 54, 2, 5.5, SURFACE_IDS.DEEP_POWDER);
-    // Sector 3: Tighter service rock tunnel bore
-    makeBranch(3, 'Service Tunnel Bore', SectorId.RockTunnels, 0.44, 0.56, -1, 42, 0, 5.0, SURFACE_IDS.GLARE_ICE);
+    // Sector 3: Tighter service rock tunnel bore (splits ahead of enclosed portal at s = 0.445)
+    makeBranch(3, 'Service Tunnel Bore', SectorId.RockTunnels, 0.405, 0.56, -1, 46, 0, 5.0, SURFACE_IDS.GLARE_ICE);
     // Sector 4: Outer packed-snow shoreline arc across frozen lake
     makeBranch(4, 'Shoreline Snow Arc', SectorId.FrozenLake, 0.62, 0.75, 1, 58, 1.5, 7.5, SURFACE_IDS.PACKED_SNOW);
     // Sector 5: Elevated industrial bypass

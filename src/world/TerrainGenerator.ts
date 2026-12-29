@@ -238,8 +238,9 @@ export function buildAlpineStageTerrain(
         const wx = originX + ix * VIS_STEP;
         const wz = originZ + iz * VIS_STEP;
         const sample = sampleTerrain(wx, wz);
+        const roadClearance = VIS_INTERVALS < 63 && sample.roadDistance < 7.8 ? -0.08 : 0.0;
 
-        posAttr.setXYZ(idx, ix * VIS_STEP, sample.height, iz * VIS_STEP);
+        posAttr.setXYZ(idx, ix * VIS_STEP, sample.height + roadClearance, iz * VIS_STEP);
         crestArr[idx] = sample.crestMask;
         surfKindArr[idx] =
           sample.surfaceId === SURFACE_IDS.GLARE_ICE

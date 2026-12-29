@@ -57,7 +57,7 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
     cameraFar: 1600,
     fogDensity: 0.00085,
     maxAnisotropy: 16, // Keep crisp high-quality textures on mobile
-    terrainVisIntervals: 31, // 32x32 visual grid (~76% fewer terrain tris; Jolt physics stays 64x64)
+    terrainVisIntervals: 21, // Exact divisor of 63 -> 6.0 m grid aligned to Jolt 64x64 physics (~89% fewer tris)
     classicTreeBillboards: false, // Cull 1.2-3.8 km far cards behind mobile fog
     lowSpecShadows: true,
     drsEnabled: true,
@@ -69,12 +69,12 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
     allowPhotoMode: false,
     lod: {
       maxPropDist: 165,
-      pineLod0Dist: 28,
-      pineLod1Dist: 92,
-      pineHeroMaxDist: 36, // High-poly GLB pines within 36 m; 2-tri baked impostors take over past 32 m
+      pineLod0Dist: 44,
+      pineLod1Dist: 96,
+      pineHeroMaxDist: 44, // High-poly GLB pines within 44 m; 2-tri baked impostors overlap from 28-300 m
       vehicleMicroDist: 22,
-      impostorMinDist: 32,
-      impostorMaxDist: 260,
+      impostorMinDist: 28,
+      impostorMaxDist: 300,
     },
     pvs: {
       tunnelSameDist: 220,
@@ -113,7 +113,7 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
       pineHeroMaxDist: 6000,
       vehicleMicroDist: 120,
       impostorMinDist: 280,
-      impostorMaxDist: 1050,
+      impostorMaxDist: 1320, // Overlaps BillboardStack start (1250 m) — zero bald gap
     },
     pvs: {
       tunnelSameDist: 850,

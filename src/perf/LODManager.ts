@@ -29,17 +29,16 @@ export interface LODStats {
 }
 
 const MAX_DIST_BY_PREFIX: ReadonlyArray<{ prefix: string; maxDist: number; kind: 'prop' | 'heroPine' }> = [
-  { prefix: 'PineHero_', maxDist: 6000, kind: 'heroPine' },
+  // Only compact immutable meshes — interactive/breakable meshes (SnowClump_*, PineHero_Small, FallenLog, SnowFence, HazardBeacon)
+  // are mutated by WorldPopulator using fixed boot-time instanceIdx handles.
+  { prefix: 'PineHero_Tall', maxDist: 6000, kind: 'heroPine' },
+  { prefix: 'PineHero_Med', maxDist: 6000, kind: 'heroPine' },
   { prefix: 'PineTrunks', maxDist: 6000, kind: 'prop' },
-  { prefix: 'SnowClump_', maxDist: 6000, kind: 'prop' },
   { prefix: 'BoulderA', maxDist: 6000, kind: 'prop' },
   { prefix: 'BoulderB', maxDist: 6000, kind: 'prop' },
-  { prefix: 'FallenLog', maxDist: 6000, kind: 'prop' },
   { prefix: 'TownHVAC', maxDist: 6000, kind: 'prop' },
   { prefix: 'StreetLamp', maxDist: 6000, kind: 'prop' },
-  { prefix: 'SnowFence', maxDist: 6000, kind: 'prop' },
   { prefix: 'JerseyBarrier', maxDist: 6000, kind: 'prop' },
-  { prefix: 'HazardBeacon', maxDist: 6000, kind: 'prop' },
   { prefix: 'TunnelJetFan', maxDist: 6000, kind: 'prop' },
 ];
 

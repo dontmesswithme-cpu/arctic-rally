@@ -87,9 +87,11 @@ export class TouchControls {
 
   private readonly settings: TouchControlsSettings;
 
-  // Multi-touch pointer ownership sets (prevents dropped/stuck touches when steering + boosting)
-  private readonly leftSteerPointers = new Set<number>();
-  private readonly rightSteerPointers = new Set<number>();
+  // Multi-touch pointer ownership sets (separate pools per control prevent stuck .is-active)
+  private readonly leftZonePointers = new Set<number>();
+  private readonly rightZonePointers = new Set<number>();
+  private readonly leftBtnPointers = new Set<number>();
+  private readonly rightBtnPointers = new Set<number>();
   private readonly brakePointers = new Set<number>();
   private readonly nitroPointers = new Set<number>();
   private readonly gasPointers = new Set<number>();
@@ -111,6 +113,10 @@ export class TouchControls {
     }
     return window.innerWidth >= window.innerHeight ? 90 : 0;
   }
+
+  private readonly onBlurBound = (): void => {
+    this.clearPointers();
+  };
 
   private readonly onOrientationChangeBound = (): void => {
     const nextAngle = this.getScreenAngle();
@@ -138,8 +144,8 @@ export class TouchControls {
     // - angle 180 (portrait inverted): -gamma
     // - angle 90  (landscape CCW):     beta (+right / -left)
     // - angle 270 (landscape CW):      -beta
-    const raw = isLandscape ? (e.beta ?? 0) : (e.gamma ?? 0);
-    if (!Number.isFinite(raw)) return;
+    const raw = isLandscape ? e.beta : e.gamma;
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) return;
 
     if (this.tiltZeroDeg === null) {
       this.tiltZeroDeg = raw;
@@ -319,16 +325,17 @@ export class TouchControls {
     );
     container.append(this.root);
 
-    // Bind multi-touch safe pointer handlers
-    this.bindHoldTarget(this.zoneLeft, this.leftSteerPointers, 8);
-    this.bindHoldTarget(this.zoneRight, this.rightSteerPointers, 8);
-    this.bindHoldTarget(this.arrowLeft, this.leftSteerPointers, 8);
-    this.bindHoldTarget(this.arrowRight, this.rightSteerPointers, 8);
+    // Bind multi-touch safe pointer handlers (dedicated Sets per element)
+    this.bindHoldTarget(this.zoneLeft, this.leftZonePointers, 8);
+    this.bindHoldTarget(this.zoneRight, this.rightZonePointers, 8);
+    this.bindHoldTarget(this.arrowLeft, this.leftBtnPointers, 8);
+    this.bindHoldTarget(this.arrowRight, this.rightBtnPointers, 8);
     this.bindHoldTarget(this.brakeBtn, this.brakePointers, 12);
     this.bindHoldTarget(this.nitroBtn, this.nitroPointers, 14);
     this.bindHoldTarget(this.gasBtn, this.gasPointers, 8);
 
     document.addEventListener('fullscreenchange', this.onFullscreenChangeBound);
+    window.addEventListener('blur', this.onBlurBound);
     window.addEventListener('orientationchange', this.onOrientationChangeBound);
     screen.orientation?.addEventListener?.('change', this.onOrientationChangeBound);
     this.lastScreenAngle = this.getScreenAngle();
@@ -378,9 +385,13 @@ export class TouchControls {
     let steer = 0;
     if (this.settings.mode === 'tilt') {
       steer = this.tiltSteer;
+    } else if (this.settings.mode === 'buttons') {
+      const left = this.leftBtnPointers.size > 0 ? 1 : 0;
+      const right = this.rightBtnPointers.size > 0 ? 1 : 0;
+      steer = left - right;
     } else {
-      const left = this.leftSteerPointers.size > 0 ? 1 : 0;
-      const right = this.rightSteerPointers.size > 0 ? 1 : 0;
+      const left = this.leftZonePointers.size > 0 ? 1 : 0;
+      const right = this.rightZonePointers.size > 0 ? 1 : 0;
       steer = left - right;
     }
 
@@ -500,8 +511,10 @@ export class TouchControls {
   }
 
   clearPointers(): void {
-    this.leftSteerPointers.clear();
-    this.rightSteerPointers.clear();
+    this.leftZonePointers.clear();
+    this.rightZonePointers.clear();
+    this.leftBtnPointers.clear();
+    this.rightBtnPointers.clear();
     this.brakePointers.clear();
     this.nitroPointers.clear();
     this.gasPointers.clear();
@@ -537,6 +550,7 @@ export class TouchControls {
   dispose(): void {
     this.detachTiltListener();
     document.removeEventListener('fullscreenchange', this.onFullscreenChangeBound);
+    window.removeEventListener('blur', this.onBlurBound);
     window.removeEventListener('orientationchange', this.onOrientationChangeBound);
     screen.orientation?.removeEventListener?.('change', this.onOrientationChangeBound);
     this.clearPointers();

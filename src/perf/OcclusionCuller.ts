@@ -36,7 +36,10 @@ export class OcclusionCuller {
     occludersRasterized: 0,
   };
 
-  constructor(private readonly bvh: SpatialBVH) {
+  constructor(
+    private readonly bvh: SpatialBVH,
+    private readonly pvsAllowFn?: (obj: THREE.Object3D) => boolean,
+  ) {
     const n = Math.max(1, bvh.items.length);
     this.visibleIds = new Int32Array(n);
     this.visibleMask = new Uint8Array(n);
@@ -148,12 +151,12 @@ export class OcclusionCuller {
       if (hx < 2 && hz < 2) continue;
 
       if (!this.projectBox(cx - hx, cy - hy, cz - hz, cx + hx, cy + hy, cz + hz, this.tmpRect)) continue;
-      // Use far side of conservative core so only strictly occluded geometry behind it gets culled
+      // Use far side of conservative core and round INWARD so adjacent open geometry is never falsely hidden
       const occZ = Math.min(1.0, this.tmpRect[5]);
-      const x0 = Math.max(0, Math.floor((this.tmpRect[0] * 0.5 + 0.5) * HIZ_W));
-      const x1 = Math.min(HIZ_W - 1, Math.ceil((this.tmpRect[2] * 0.5 + 0.5) * HIZ_W));
-      const y0 = Math.max(0, Math.floor((this.tmpRect[1] * 0.5 + 0.5) * HIZ_H));
-      const y1 = Math.min(HIZ_H - 1, Math.ceil((this.tmpRect[3] * 0.5 + 0.5) * HIZ_H));
+      const x0 = Math.max(0, Math.ceil((this.tmpRect[0] * 0.5 + 0.5) * HIZ_W));
+      const x1 = Math.min(HIZ_W - 1, Math.floor((this.tmpRect[2] * 0.5 + 0.5) * HIZ_W));
+      const y0 = Math.max(0, Math.ceil((this.tmpRect[1] * 0.5 + 0.5) * HIZ_H));
+      const y1 = Math.min(HIZ_H - 1, Math.floor((this.tmpRect[3] * 0.5 + 0.5) * HIZ_H));
       if (x1 <= x0 || y1 <= y0) continue;
 
       for (let y = y0; y <= y1; y++) {
@@ -167,13 +170,18 @@ export class OcclusionCuller {
       occluderCount++;
     }
 
-    // 2. Test frustum-visible items against Hi-Z depth buffer
+    // 2. Test frustum-visible items against Hi-Z depth buffer (strictly respecting PVS mask)
     let visibleCount = 0;
     let hiZCulled = 0;
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const obj = it.obj;
       if (!obj) continue;
+
+      if (this.pvsAllowFn && !this.pvsAllowFn(obj)) {
+        obj.visible = false;
+        continue;
+      }
 
       if (this.visibleMask[i] === 0) {
         obj.visible = false;
@@ -187,7 +195,7 @@ export class OcclusionCuller {
         const y0 = Math.max(0, Math.floor((this.tmpRect[1] * 0.5 + 0.5) * HIZ_H));
         const y1 = Math.min(HIZ_H - 1, Math.ceil((this.tmpRect[3] * 0.5 + 0.5) * HIZ_H));
 
-        if (x1 >= x0 && y1 >= y0 && x1 - x0 < HIZ_W && y1 - y0 < HIZ_H) {
+        if (x1 >= x0 && y1 >= y0 && x1 - x0 < HIZ_W - 1 && y1 - y0 < HIZ_H - 1) {
           let maxBufferZ = 0;
           for (let y = y0; y <= y1; y++) {
             const row = y * HIZ_W;

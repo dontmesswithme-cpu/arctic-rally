@@ -27,6 +27,7 @@ interface QueuedContact {
   ny: number;
   nz: number;
   relSpeed: number;
+  approach: number;
   isPersisted: boolean;
   material: ImpactMaterial;
 }
@@ -79,6 +80,7 @@ export class RallyCar implements VehicleInterface {
     px: 0, py: 0, pz: 0,
     nx: 0, ny: 0, nz: 0,
     relSpeed: 0,
+    approach: 0,
     isPersisted: false,
     material: 'concrete' as ImpactMaterial,
   }));
@@ -445,6 +447,7 @@ export class RallyCar implements VehicleInterface {
       slot.ny = ny;
       slot.nz = nz;
       slot.relSpeed = relSpeed;
+      slot.approach = Math.max(0, approach);
       slot.isPersisted = isPersisted;
       slot.material = material;
     };
@@ -736,7 +739,8 @@ export class RallyCar implements VehicleInterface {
       (forwardKmh < 22 ||
         groundedCount === 0 ||
         boostCancels ||
-        (!brakeHeld && !handbrakeHeld && Math.abs(rawSteer) < 0.15))
+        (!brakeHeld && !handbrakeHeld && Math.abs(rawSteer) < 0.15) ||
+        (Math.abs(rawSteer) < 0.1 && this.lastInput.throttle < 0.1))
     ) {
       this.isDrifting = false;
       this.driftDir = 0;
@@ -766,8 +770,13 @@ export class RallyCar implements VehicleInterface {
     let fwdInput = this.lastInput.throttle * boostState.throttleCap;
     let brakeInput = this.lastInput.brake;
     if (this.isDrifting) {
-      fwdInput = Math.max(fwdInput, 0.85 * boostState.throttleCap);
-      brakeInput = 0;
+      if (this.lastInput.throttle > 0.1 && !boostState.isOverheated) {
+        fwdInput = Math.max(fwdInput, 0.85 * boostState.throttleCap);
+        brakeInput = 0;
+      } else {
+        // Respect braking/coasting intent during drift instead of forcing full throttle!
+        brakeInput = brakeInput * 0.55;
+      }
     } else if (brakeInput > 0.1) {
       if (forwardSpeed > 0.8) {
         fwdInput = 0; // Service brake while moving forward
@@ -807,10 +816,12 @@ export class RallyCar implements VehicleInterface {
         this.assistTorqueVec.Set(0, yawErr * 4200, 0);
         bodyInterface.AddTorque(this.bodyId, this.assistTorqueVec, Jolt.EActivation_Activate);
 
-        // Mild forward drift-retention thrust (Asphalt 8 doesn't bog down mid-drift!)
-        const holdThrust = 2100 * (1 - speedT * 0.25);
-        this.dragForceVec.Set(tmpFwd.x * holdThrust, 0, tmpFwd.z * holdThrust);
-        bodyInterface.AddForce(this.bodyId, this.dragForceVec, Jolt.EActivation_Activate);
+        // Mild forward drift-retention thrust only while player is on throttle & not overheated
+        if (this.lastInput.throttle > 0.1 && !boostState.isOverheated) {
+          const holdThrust = 2100 * (1 - speedT * 0.25);
+          this.dragForceVec.Set(tmpFwd.x * holdThrust, 0, tmpFwd.z * holdThrust);
+          bodyInterface.AddForce(this.bodyId, this.dragForceVec, Jolt.EActivation_Activate);
+        }
       } else {
         // High-grip rail-like lateral damping on straights & non-drift corners (eliminates mushy snow sliding)
         const latKill = -lateralSpeed * 3800 * (this.steeringAssistEnabled ? 1.0 : 0.45);
@@ -907,7 +918,7 @@ export class RallyCar implements VehicleInterface {
               : c.material === 'wood'
                 ? 0.24
                 : 0.14;
-        const reboundDeltaV = Math.min(10.5, Math.max(0, c.relSpeed * stiffness));
+        const reboundDeltaV = Math.min(10.5, Math.max(0, c.approach * stiffness));
         if (reboundDeltaV > 0.65) {
           const nyClamped = THREE.MathUtils.clamp(c.ny, -0.05, 0.12);
           const nLen = Math.max(0.001, Math.hypot(c.nx, nyClamped, c.nz));
@@ -1036,6 +1047,12 @@ export class RallyCar implements VehicleInterface {
 
   getWorldPosition(out: THREE.Vector3): THREE.Vector3 {
     return out.copy(this.rig.chassisBody.position);
+  }
+
+  /** Live physics body position (use inside fixedUpdate / lap / respawn queries). */
+  getPhysicsPosition(out: THREE.Vector3): THREE.Vector3 {
+    const p = this.body.GetPosition();
+    return out.set(p.GetX(), p.GetY(), p.GetZ());
   }
 
   getWorldQuaternion(out: THREE.Quaternion): THREE.Quaternion {
