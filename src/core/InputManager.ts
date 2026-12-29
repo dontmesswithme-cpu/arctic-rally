@@ -9,10 +9,27 @@ export interface InputSnapshot {
   cameraPressed: boolean;
 }
 
+export interface TouchInputState {
+  active: boolean;
+  throttle: number;
+  brake: number;
+  steer: number; // +1 = left, -1 = right
+  handbrake: boolean;
+  boost: boolean;
+}
+
 export class InputManager {
   private readonly keys = new Set<string>();
   private resetLatched = false;
   private cameraLatched = false;
+  private readonly touch: TouchInputState = {
+    active: false,
+    throttle: 0,
+    brake: 0,
+    steer: 0,
+    handbrake: false,
+    boost: false,
+  };
   private readonly snapshot: InputSnapshot = {
     throttle: 0,
     brake: 0,
@@ -47,6 +64,7 @@ export class InputManager {
 
   private readonly onBlurBound = (): void => {
     this.keys.clear();
+    this.clearTouch();
   };
 
   constructor() {
@@ -55,7 +73,40 @@ export class InputManager {
     window.addEventListener('blur', this.onBlurBound);
   }
 
-  /** Polls keyboard + optional Gamepad into a pre-allocated snapshot (zero GC). */
+  /** Updates live touch input state without allocations. */
+  setTouchInput(
+    throttle: number,
+    brake: number,
+    steer: number,
+    handbrake: boolean,
+    boost: boolean,
+  ): void {
+    this.touch.active = true;
+    this.touch.throttle = Math.max(0, Math.min(1, throttle));
+    this.touch.brake = Math.max(0, Math.min(1, brake));
+    this.touch.steer = Math.max(-1, Math.min(1, steer));
+    this.touch.handbrake = handbrake;
+    this.touch.boost = boost;
+  }
+
+  triggerReset(): void {
+    this.resetLatched = true;
+  }
+
+  triggerCameraCycle(): void {
+    this.cameraLatched = true;
+  }
+
+  clearTouch(): void {
+    this.touch.active = false;
+    this.touch.throttle = 0;
+    this.touch.brake = 0;
+    this.touch.steer = 0;
+    this.touch.handbrake = false;
+    this.touch.boost = false;
+  }
+
+  /** Polls keyboard + optional Gamepad + touch into a pre-allocated snapshot (zero GC). */
   poll(): Readonly<InputSnapshot> {
     const s = this.snapshot;
     let throttle = this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0;
@@ -65,6 +116,15 @@ export class InputManager {
     let steer = left - right; // +1 = left (+yaw in +Y up / +Z forward), -1 = right
     let handbrake = this.keys.has('Space');
     let boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('KeyB');
+
+    // Merge touch controls (Asphalt 8 style)
+    if (this.touch.active) {
+      if (this.touch.throttle > throttle) throttle = this.touch.throttle;
+      if (this.touch.brake > brake) brake = this.touch.brake;
+      if (Math.abs(this.touch.steer) > Math.abs(steer)) steer = this.touch.steer;
+      if (this.touch.handbrake) handbrake = true;
+      if (this.touch.boost) boost = true;
+    }
 
     // Optional first connected gamepad (zero allocations: index access only)
     const gamepads = navigator.getGamepads ? navigator.getGamepads() : null;
@@ -98,6 +158,7 @@ export class InputManager {
 
   clear(): void {
     this.keys.clear();
+    this.clearTouch();
     this.resetLatched = false;
     this.cameraLatched = false;
   }
@@ -107,5 +168,6 @@ export class InputManager {
     window.removeEventListener('keyup', this.onKeyUpBound);
     window.removeEventListener('blur', this.onBlurBound);
     this.keys.clear();
+    this.clearTouch();
   }
 }

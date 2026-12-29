@@ -19,6 +19,11 @@ const BLOOM_INTENSITY = 0.85;
  * Runs RenderPass -> optional detached FX passes (VolumetricHeadlights) -> single merged final EffectPass
  * (HeatShimmer -> VelocityMotionBlur -> Selective HDR Bloom -> ACES Filmic ToneMapping -> Split-Tone Color Grade).
  */
+export interface PostProcessingOptions {
+  multisampling?: number;
+  bloomLevels?: number;
+}
+
 export class PostProcessingPipeline {
   readonly composer: EffectComposer;
   readonly renderPass: RenderPass;
@@ -32,10 +37,11 @@ export class PostProcessingPipeline {
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
     camera: THREE.Camera,
+    options: PostProcessingOptions = {},
   ) {
     this.camera = camera;
     this.composer = new EffectComposer(renderer, {
-      multisampling: 8,
+      multisampling: options.multisampling ?? 8,
       frameBufferType: THREE.HalfFloatType,
     });
     this.renderPass = new RenderPass(scene, camera);
@@ -47,7 +53,7 @@ export class PostProcessingPipeline {
       luminanceThreshold: 1.08,
       luminanceSmoothing: 0.18,
       intensity: BLOOM_INTENSITY,
-      levels: 8,
+      levels: options.bloomLevels ?? 8,
       radius: 0.85,
     });
     const rawBloomUpdate = this.bloomEffect.update.bind(this.bloomEffect);

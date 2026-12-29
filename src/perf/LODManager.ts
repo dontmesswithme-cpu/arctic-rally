@@ -35,18 +35,15 @@ const MAX_DIST_BY_PREFIX: ReadonlyArray<{ prefix: string; maxDist: number }> = [
   { prefix: 'HazardBeacons', maxDist: 6000 },
 ];
 
-const PINE_LOD0_DIST_SQ = 2500 * 2500;
-const PINE_LOD1_DIST_SQ = 6000 * 6000;
 const REBUCKET_DIST_SQ = 18 * 18;
-const VEHICLE_MICRO_DIST_SQ = 1000 * 1000;
 
 /**
  * Phase 3 Step 4: Distance-Bucketed Instanced LOD & Micro-Greeble Culling.
  * Preserves Step 3 instancing benefits by compacting active instances in-place into
  * pre-allocated Float32Arrays only when the car moves > 18 m (0 ms on most frames).
- * - PineCrowns: LOD0 full 7-seg cone (0–85 m), LOD1 4-seg pyramid (85–300 m, ~29% tris), culled > 300 m.
+ * - PineCrowns: LOD0 full 7-seg cone, LOD1 4-seg pyramid (~29% tris), culled past preset limit.
  * - PineTrunks / TownHVAC / SnowFences / Beacons / LampHeads: distance-compacted strictly in-place.
- * - Vehicle mechanical detail shadows: toggled cleanly beyond 35 m camera distance.
+ * - Vehicle mechanical detail shadows: toggled cleanly beyond preset camera distance.
  */
 export class LODManager {
   private readonly compacted: CompactedGroup[] = [];
@@ -60,6 +57,9 @@ export class LODManager {
   private pineLod1Count = 0;
   private vehicleDetailActive = true;
   private impostorModeEnabled = true;
+  private pineLod0DistSq = 2500 * 2500;
+  private pineLod1DistSq = 6000 * 6000;
+  private vehicleMicroDistSq = 1000 * 1000;
 
   constructor(
     scene: THREE.Scene,
@@ -146,9 +146,9 @@ export class LODManager {
    * Vehicle micro-detail shadows check camera distance every call in O(1).
    */
   update(carPos: THREE.Vector3, cameraPos: THREE.Vector3, force = false): void {
-    // Vehicle mechanical detail shadow LOD (> 35 m camera distance)
+    // Vehicle mechanical detail shadow LOD
     const camDistSq = cameraPos.distanceToSquared(carPos);
-    const detailOn = camDistSq <= VEHICLE_MICRO_DIST_SQ;
+    const detailOn = camDistSq <= this.vehicleMicroDistSq;
     if (detailOn !== this.vehicleDetailActive) {
       this.vehicleDetailActive = detailOn;
       for (const w of this.carRig.wheels) {
@@ -201,10 +201,10 @@ export class LODManager {
         const dx = p.srcPositions[i * 3] - cx;
         const dz = p.srcPositions[i * 3 + 2] - cz;
         const dSq = dx * dx + dz * dz;
-        if (dSq <= PINE_LOD0_DIST_SQ) {
+        if (dSq <= this.pineLod0DistSq) {
           dst0.set(p.srcMatrices.subarray(i * 16, i * 16 + 16), c0 * 16);
           c0++;
-        } else if (!this.impostorModeEnabled && dSq <= PINE_LOD1_DIST_SQ) {
+        } else if (!this.impostorModeEnabled && dSq <= this.pineLod1DistSq) {
           dst1.set(p.srcMatrices.subarray(i * 16, i * 16 + 16), c1 * 16);
           c1++;
         }
@@ -229,6 +229,23 @@ export class LODManager {
 
     this.activeCount = active;
     this.pineLod1Count = lod1Total;
+  }
+
+  /** Applies distance culling thresholds from the active QualityPreset and forces immediate re-bucket. */
+  applyPreset(cfg: {
+    maxPropDist: number;
+    pineLod0Dist: number;
+    pineLod1Dist: number;
+    vehicleMicroDist: number;
+  }): void {
+    const propDistSq = cfg.maxPropDist * cfg.maxPropDist;
+    for (let i = 0; i < this.compacted.length; i++) {
+      this.compacted[i].maxDistSq = propDistSq;
+    }
+    this.pineLod0DistSq = cfg.pineLod0Dist * cfg.pineLod0Dist;
+    this.pineLod1DistSq = cfg.pineLod1Dist * cfg.pineLod1Dist;
+    this.vehicleMicroDistSq = cfg.vehicleMicroDist * cfg.vehicleMicroDist;
+    this.lastUpdatePos.set(Infinity, Infinity, Infinity);
   }
 
   setImpostorMode(enabled: boolean): void {

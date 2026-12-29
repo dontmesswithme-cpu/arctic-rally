@@ -4,6 +4,7 @@ export interface BlizzardAtmosphereController {
   /** Updates camera wrapping, wind, car speed streaking & headlights glow (zero CPU particle loops). */
   update(timeSec: number, cameraPos: THREE.Vector3, carVel: THREE.Vector3, carForward: THREE.Vector3): void;
   setEnabled(enabled: boolean): void;
+  setDensity(ratio: number): void;
   dispose(): void;
 }
 
@@ -145,6 +146,10 @@ export function createBlizzardAtmosphere(scene: THREE.Scene, pixelRatio = 1): Bl
     },
     setEnabled: (enabled) => {
       uniforms.uEnabled.value = enabled ? 1.0 : 0.0;
+    },
+    setDensity: (ratio) => {
+      const clamped = Math.max(0, Math.min(1, ratio));
+      geo.setDrawRange(0, Math.round(SNOW_COUNT * clamped));
     },
     dispose: () => {
       points.removeFromParent();

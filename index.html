@@ -2,8 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b111a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Arctic Rally" />
     <title>Arctic Rally</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b111a'/%3E%3Cpath d='M4 24L13 8l6 10 3-4 6 10z' fill='%2338d9ff'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
@@ -20,8 +26,11 @@
             <span class="loading-dot"></span>
             GLACIER SUMMIT DESCENT &middot; 5.00 KM
           </div>
-          <div class="loading-controls-hint">
+          <div class="loading-controls-hint loading-controls-desktop">
             <span>WASD</span> Drive &nbsp;&middot;&nbsp; <span>SPACE</span> Handbrake &nbsp;&middot;&nbsp; <span>SHIFT</span> Boost &nbsp;&middot;&nbsp; <span>C</span> Cam
+          </div>
+          <div class="loading-controls-hint loading-controls-touch">
+            <span>TAP L/R</span> Steer &nbsp;&middot;&nbsp; <span>DRIFT</span> Brake &nbsp;&middot;&nbsp; <span>NITRO</span> Boost
           </div>
         </div>
 
@@ -42,6 +51,22 @@
           </div>
         </div>
       </div>
+    </div>
+
+    <div id="rotate-overlay" role="dialog" aria-label="Rotate device to landscape" hidden>
+      <div class="rotate-card">
+        <div class="rotate-icon" aria-hidden="true">📱↻</div>
+        <h2>Rotate for Landscape</h2>
+        <p>Arctic Rally plays best sideways with full track visibility and thumb controls.</p>
+        <button type="button" id="rotate-dismiss-btn" class="pause-btn pause-btn-primary">
+          <span>Play in Portrait Anyway</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="context-lost-banner" role="alert" hidden>
+      WebGL graphics context was interrupted. Tap to reload if it does not recover automatically.
+      <button type="button" id="context-reload-btn" class="minimap-mode-btn">Reload</button>
     </div>
 
     <div id="ui-root"></div>

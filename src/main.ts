@@ -44,6 +44,15 @@ import { DebugPanel } from '@ui/DebugPanel';
 import { GameHUD } from '@ui/GameHUD';
 import { MinimapHUD } from '@ui/MinimapHUD';
 import { PauseMenu } from '@ui/PauseMenu';
+import { TouchControls } from '@ui/TouchControls';
+import {
+  detectInitialQualityPreset,
+  getViewportSize,
+  isTouchPrimaryDevice,
+  QUALITY_PRESETS,
+  saveQualityPreset,
+  type QualityPresetId,
+} from '@perf/QualityPreset';
 import { RallyCar } from '@vehicle/RallyCar';
 import { buildHeroCarRigFromGLB, type HeroCarRig } from '@vehicle/HeroCarMesh';
 import { loadOptimizedGLB } from '@rendering/AssetLoader';
@@ -80,21 +89,36 @@ async function boot(): Promise<void> {
 
   const params = new URLSearchParams(window.location.search);
   const mode: 'proving' | 'stage' = params.get('mode') === 'proving' ? 'proving' : 'stage';
+  let activePresetId: QualityPresetId = detectInitialQualityPreset(params);
+  let activePreset = QUALITY_PRESETS[activePresetId];
+  const defaultTouchEnabled = params.get('touch') === '1' || (params.get('touch') !== '0' && isTouchPrimaryDevice());
+  if (defaultTouchEnabled) {
+    document.body.classList.add('is-touch-ui');
+  }
 
   setLoading('Loading Jolt Physics WASM…', 18);
   const jolt = await JoltManager.create();
 
   setLoading('Initializing WebGL2 renderer…', 34);
-  const renderer = new Renderer(canvas);
-  const postProcessing = new PostProcessingPipeline(renderer.webgl, renderer.scene, renderer.camera);
+  const renderer = new Renderer(canvas, {
+    maxDpr: activePreset.maxDpr,
+    farPlane: activePreset.cameraFar,
+  });
+  const postProcessing = new PostProcessingPipeline(renderer.webgl, renderer.scene, renderer.camera, {
+    multisampling: activePreset.msaaSamples,
+    bloomLevels: activePreset.bloomLevels,
+  });
 
   const onResizeSync = (): void => {
-    postProcessing.setSize(window.innerWidth, window.innerHeight);
+    const vp = getViewportSize();
+    postProcessing.setSize(vp.width, vp.height);
   };
   window.addEventListener('resize', onResizeSync);
+  window.visualViewport?.addEventListener('resize', onResizeSync);
 
   // Phase 2 Step 5: Procedural Evening HDRI Sky, PMREM IBL & matching FogExp2
   const eveningHdri = createEveningHDRI(renderer.webgl);
+  eveningHdri.setFogDensityOverride(activePreset.fogDensity);
   let lastHdriEnabled = ShaderUniformBus.uHDRIEnabled.value >= 0.5;
   eveningHdri.applyToggle(renderer.scene, lastHdriEnabled);
 
@@ -105,12 +129,14 @@ async function boot(): Promise<void> {
 
   // Phase 2 Step 6: 3-tier texel-snapped Cascaded Shadow Maps (2048/1024/1024)
   const csm = new ShadowCascadeSystem(renderer.webgl, renderer.scene, eveningHdri.sunDirection, 0xffcb99);
+  csm.setLowSpecMode(activePreset.lowSpecShadows);
 
   // Phase 2 Step 4: Dynamic car contact shadow + static grounding AO skirts
   const aoSystem = new AmbientOcclusionSystem(renderer.scene);
 
   // Multi-layer seamless 512x512 PBR surface textures (snow macro/micro, Voronoi gravel/rock, ice, asphalt)
-  const layeredSurfaces = createLayeredSurfaceSet(renderer.webgl.capabilities.getMaxAnisotropy());
+  const maxAniso = Math.min(renderer.webgl.capabilities.getMaxAnisotropy(), activePreset.maxAnisotropy);
+  const layeredSurfaces = createLayeredSurfaceSet(maxAniso);
 
   // RDR2-style scrolling tire-track heightmap + POM + self-shadowing + vertex-displaced snow berm clipmap
   const tireTracks = new TireTrackSystem();
@@ -137,7 +163,7 @@ async function boot(): Promise<void> {
     roadRibbon = buildRoadRibbon(
       stageWorld.splines,
       stageWorld.sampleTerrain,
-      renderer.webgl.capabilities.getMaxAnisotropy(),
+      maxAniso,
       layeredSurfaces,
       tireTracks,
     );
@@ -182,7 +208,7 @@ async function boot(): Promise<void> {
   let heroCarRig: HeroCarRig | undefined;
   try {
     const glbScene = await loadOptimizedGLB('/assets/models/rally_car.glb?v=2', renderer.webgl);
-    heroCarRig = buildHeroCarRigFromGLB(glbScene, renderer.webgl.capabilities.getMaxAnisotropy());
+    heroCarRig = buildHeroCarRigFromGLB(glbScene, maxAniso);
     console.info('[Arctic Rally] Loaded custom rally_car.glb (v2) successfully.');
   } catch (err) {
     console.warn('[Arctic Rally] Falling back to procedural rally car mesh:', err);
@@ -213,8 +239,30 @@ async function boot(): Promise<void> {
   const engineAudio = new EngineAudio(audioBus);
   const musicSynth = new MusicSynth(audioBus);
 
-  const unlockAudio = (): void => audioBus.unlock();
+  let wakeLockSentinel: { release(): Promise<void> } | null = null;
+  const requestWakeLock = (): void => {
+    const wl = (navigator as Navigator & {
+      wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void> }> };
+    }).wakeLock;
+    if (!wl || wakeLockSentinel || !document.body.classList.contains('is-touch-ui')) return;
+    wl.request('screen')
+      .then((s) => {
+        wakeLockSentinel = s;
+      })
+      .catch(() => {});
+  };
+  const releaseWakeLock = (): void => {
+    if (!wakeLockSentinel) return;
+    void wakeLockSentinel.release().catch(() => {});
+    wakeLockSentinel = null;
+  };
+
+  const unlockAudio = (): void => {
+    audioBus.unlock();
+    requestWakeLock();
+  };
   window.addEventListener('pointerdown', unlockAudio, { once: true });
+  window.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
   window.addEventListener('keydown', unlockAudio, { once: true });
 
   // RDR2 dynamic frost/snow accumulation on upward-facing body panels & rocker splash zones
@@ -222,6 +270,7 @@ async function boot(): Promise<void> {
   const blizzardVelTmp = new THREE.Vector3();
   const blizzardFwdTmp = new THREE.Vector3();
   const blizzard = createBlizzardAtmosphere(renderer.scene, renderer.webgl.getPixelRatio());
+  blizzard.setDensity(activePreset.blizzardDensity);
 
   // Phase 2 Step 9: Pooled four-wheel snow plumes, ice chips & HDR sparks
   const particles = new ParticleSystem(renderer.scene);
@@ -242,15 +291,18 @@ async function boot(): Promise<void> {
   // Asphalt 8 extras: depth-occluded anamorphic sun lens flare merged into the same final EffectPass
   const sunFlare = new AnamorphicSunFlareEffect();
   postProcessing.setFinalEffects([plasmaExhaust.heatShimmerEffect, motionBlur, sunFlare]);
-  postProcessing.setSize(window.innerWidth, window.innerHeight);
+  const initialVp = getViewportSize();
+  postProcessing.setSize(initialVp.width, initialVp.height);
 
   // Asphalt 8 extras: Auto Dynamic Resolution Scaling (0.72x-1.00x backing scale, zero shader recompiles)
   const drs = new DynamicResolutionScaler({
     onScaleChanged: (scale) => {
       renderer.setPixelRatioScale(scale);
-      postProcessing.setSize(window.innerWidth, window.innerHeight);
+      const vp = getViewportSize();
+      postProcessing.setSize(vp.width, vp.height);
     },
   });
+  drs.setEnabled(activePreset.drsEnabled);
 
   // Phase 4 Step 5: Zero-allocation instanced snow/ice debris chunk pool + procedural world decals
   const debrisPool = new DebrisPool(renderer.scene);
@@ -326,13 +378,14 @@ async function boot(): Promise<void> {
 
   // Phase 3 Step 4: Distance-bucketed instanced LOD & micro-greeble compaction
   const lodManager = stageWorld ? new LODManager(renderer.scene, car.rig) : null;
+  lodManager?.applyPreset(activePreset.lod);
   car.getWorldPosition(carWorldPos);
   lodManager?.update(carWorldPos, renderer.camera.position, true);
 
   // Phase 3 Step 2: 25-cell track-spline PVS & tunnel/town portal occlusion culling
   const sectorOcclusion =
     stageWorld && populated
-      ? new SectorOcclusion(stageWorld.splines, [stageWorld.group, populated.group])
+      ? new SectorOcclusion(stageWorld.splines, [stageWorld.group, populated.group], activePreset.pvs)
       : null;
   sectorOcclusion?.update(0);
 
@@ -355,6 +408,7 @@ async function boot(): Promise<void> {
           worldKits?.foliage.boulderProto ?? null,
         )
       : null;
+  octaImpostors?.setDistanceRange(activePreset.lod.impostorMinDist, activePreset.lod.impostorMaxDist);
   octaImpostors?.update(renderer.camera.position);
 
   // Combined Tier 2 (Crossed-Card shrubs) + Tier 3 (Classic Y-rotating far trees & light halos)
@@ -379,6 +433,41 @@ async function boot(): Promise<void> {
   const bvhDebug = spatialBVH?.createDebugWireframe(5) ?? null;
   if (bvhDebug) renderer.scene.add(bvhDebug.mesh);
   const occlusionCuller = spatialBVH ? new OcclusionCuller(spatialBVH) : null;
+  if (occlusionCuller) occlusionCuller.enabled = activePreset.hiZEnabled;
+
+  const applyQualityPreset = (id: QualityPresetId, persist = true): void => {
+    const preset = QUALITY_PRESETS[id];
+    activePresetId = id;
+    activePreset = preset;
+    if (persist) saveQualityPreset(id);
+
+    renderer.setMaxDpr(preset.maxDpr);
+    renderer.setFarPlane(preset.cameraFar);
+    const vp = getViewportSize();
+    postProcessing.setSize(vp.width, vp.height);
+
+    eveningHdri.setFogDensityOverride(preset.fogDensity);
+    csm.setLowSpecMode(preset.lowSpecShadows);
+    drs.setEnabled(preset.drsEnabled);
+    blizzard.setDensity(preset.blizzardDensity);
+    if (occlusionCuller) occlusionCuller.enabled = preset.hiZEnabled;
+
+    ShaderUniformBus.uBloomEnabled.value = preset.bloomEnabled ? 1.0 : 0.0;
+    ShaderUniformBus.uVolumetricLightsEnabled.value = preset.volumetricLightsEnabled ? 1.0 : 0.0;
+    ShaderUniformBus.uMotionBlurEnabled.value = preset.motionBlurEnabled ? 1.0 : 0.0;
+    sunFlare.setEnabled(preset.sunFlareEnabled);
+
+    lodManager?.applyPreset(preset.lod);
+    car.getWorldPosition(carWorldPos);
+    lodManager?.update(carWorldPos, renderer.camera.position, true);
+
+    sectorOcclusion?.applyPreset(preset.pvs);
+    sectorOcclusion?.update(0);
+
+    octaImpostors?.setDistanceRange(preset.lod.impostorMinDist, preset.lod.impostorMaxDist);
+    octaImpostors?.update(renderer.camera.position);
+  };
+  applyQualityPreset(activePresetId, false);
 
   // Phase 4 Step 6: Multithreaded Web Worker Job System (SharedArrayBuffer/COOP-COEP + transferable fallback)
   const jobSystem = new JobSystem();
@@ -454,6 +543,7 @@ async function boot(): Promise<void> {
     getLatestStats: () => telemetry.getLastFrameStats(),
   });
 
+  let touchControlsRef: TouchControls | null = null;
   const engine = new Engine(jolt, renderer, postProcessing, telemetry, hud, {
     onFixedUpdate: (dt, tick) => {
       const rawSnap = input.poll();
@@ -584,6 +674,7 @@ async function boot(): Promise<void> {
         finished,
         cameraMode: cameraRig.getMode(),
       });
+      touchControlsRef?.tick(frameDt * 1000, vt);
     },
     onAfterFrame: () => {
       benchmark.onFrame();
@@ -688,9 +779,72 @@ async function boot(): Promise<void> {
   });
   debugPanelRef = debugPanel;
 
+  const respawnCar = (): void => {
+    car.getWorldPosition(carWorldPos);
+    const rp = world.getRespawnPoint(carWorldPos.x, carWorldPos.z);
+    car.teleport(rp.pos, rp.yaw);
+    cameraRig.snapToCar(car);
+  };
+
+  const toggleFullscreen = (): void => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {});
+      return;
+    }
+    const el = document.documentElement;
+    if (typeof el.requestFullscreen === 'function') {
+      void el.requestFullscreen({ navigationUI: 'hide' }).then(() => {
+        const ori = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+        void ori?.lock?.('landscape')?.catch(() => {});
+      }).catch(() => {});
+    }
+  };
+
+  const touchControls = new TouchControls(uiRoot, defaultTouchEnabled, {
+    input,
+    isPaused: () => engine.isPaused(),
+    onPause: () => pauseMenuRef?.toggle(),
+    onCamera: () => input.triggerCameraCycle(),
+    onRespawn: () => respawnCar(),
+    onToggleMute: () => {
+      const next = !audioBus.volumes.muted;
+      audioBus.setMuted(next);
+      return next;
+    },
+    onToggleFullscreen: toggleFullscreen,
+    onFirstGesture: unlockAudio,
+  });
+  touchControlsRef = touchControls;
+
   const pauseMenu = new PauseMenu(uiRoot, {
     currentMode: mode,
     audioBus,
+    allowPhotoMode: activePreset.allowPhotoMode,
+    getQualityPreset: () => activePresetId,
+    onSelectQualityPreset: (id) => {
+      applyQualityPreset(id, true);
+    },
+    getTouchSettings: () => touchControls.getSettings(),
+    onSetTouchEnabled: (enabled) => {
+      touchControls.setEnabled(enabled);
+      if (enabled) requestWakeLock();
+      else releaseWakeLock();
+    },
+    onSetTouchMode: (nextMode) => {
+      touchControls.setMode(nextMode);
+    },
+    onSetAutoAccel: (autoAccel) => {
+      touchControls.setAutoAccel(autoAccel);
+    },
+    onRecalibrateTilt: () => {
+      void touchControls.enableTiltAndRecalibrate();
+    },
+    onToggleMobileTelemetry: () => {
+      return document.body.classList.toggle('show-mobile-telemetry');
+    },
+    onToggleMobileDebug: () => {
+      return document.body.classList.toggle('show-mobile-debug');
+    },
     getStats: () => {
       const vt = car.getTelemetry();
       return {
@@ -704,7 +858,11 @@ async function boot(): Promise<void> {
     onPauseChange: (paused) => {
       engine.setPaused(paused);
       audioBus.setPaused(paused);
-      if (paused) input.clear();
+      if (paused) {
+        input.clear();
+        touchControls.clearPointers();
+      }
+      touchControls.setMutedVisual(audioBus.volumes.muted);
     },
     onRestart: () => {
       if (stageWorld) {
@@ -720,12 +878,7 @@ async function boot(): Promise<void> {
         lapTimeSec = 0;
       }
     },
-    onRespawn: () => {
-      car.getWorldPosition(carWorldPos);
-      const rp = world.getRespawnPoint(carWorldPos.x, carWorldPos.z);
-      car.teleport(rp.pos, rp.yaw);
-      cameraRig.snapToCar(car);
-    },
+    onRespawn: respawnCar,
     onOpenPhotoMode: () => {
       void photoMode.enter();
     },
@@ -745,6 +898,70 @@ async function boot(): Promise<void> {
     pauseMenu.toggle();
   };
   window.addEventListener('keydown', onEscapeKey);
+
+  // Mobile lifecycle: pause & clear stuck inputs when app/tab goes background
+  const onVisibilityChange = (): void => {
+    if (document.hidden) {
+      input.clear();
+      touchControls.clearPointers();
+      releaseWakeLock();
+      if (!pauseMenu.isOpen() && !photoMode.isActive()) {
+        pauseMenu.setOpen(true);
+      }
+      audioBus.ctx?.suspend().catch(() => {});
+    } else {
+      audioBus.ctx?.resume().catch(() => {});
+      requestWakeLock();
+    }
+  };
+  const onPageHide = (): void => {
+    input.clear();
+    touchControls.clearPointers();
+    releaseWakeLock();
+  };
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  window.addEventListener('pagehide', onPageHide);
+
+  // WebGL context loss recovery banner (common on mobile OS memory pressure)
+  const contextLostBanner = document.getElementById('context-lost-banner');
+  const contextReloadBtn = document.getElementById('context-reload-btn');
+  const onContextLost = (e: Event): void => {
+    e.preventDefault();
+    engine.setPaused(true);
+    engine.setRenderSuspended(true);
+    if (contextLostBanner) contextLostBanner.hidden = false;
+  };
+  const onContextRestored = (): void => {
+    if (contextLostBanner) contextLostBanner.hidden = true;
+    engine.setRenderSuspended(false);
+    if (!pauseMenu.isOpen()) engine.setPaused(false);
+  };
+  const onContextReloadClick = (): void => window.location.reload();
+  canvas.addEventListener('webglcontextlost', onContextLost);
+  canvas.addEventListener('webglcontextrestored', onContextRestored);
+  contextReloadBtn?.addEventListener('click', onContextReloadClick);
+
+  // Portrait orientation nudge for phones (dismissible so portrait stays playable)
+  const rotateOverlay = document.getElementById('rotate-overlay');
+  const rotateDismissBtn = document.getElementById('rotate-dismiss-btn');
+  let rotateDismissed = false;
+  const syncRotatePrompt = (): void => {
+    if (!rotateOverlay) return;
+    const isPortraitPhone =
+      touchControls.getSettings().enabled &&
+      window.innerHeight > window.innerWidth &&
+      window.innerWidth <= 720;
+    rotateOverlay.hidden = rotateDismissed || !isPortraitPhone;
+  };
+  const onRotateDismiss = (): void => {
+    rotateDismissed = true;
+    if (rotateOverlay) rotateOverlay.hidden = true;
+    toggleFullscreen();
+  };
+  rotateDismissBtn?.addEventListener('click', onRotateDismiss);
+  window.addEventListener('resize', syncRotatePrompt);
+  window.addEventListener('orientationchange', syncRotatePrompt);
+  syncRotatePrompt();
 
   setLoading('Ready', 100);
   hideLoading();

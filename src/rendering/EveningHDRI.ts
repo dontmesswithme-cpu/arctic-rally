@@ -7,6 +7,7 @@ export interface EveningHDRIController {
   /** Low evening sun direction matching the sky disc (12 deg elevation). */
   sunDirection: THREE.Vector3;
   applyToggle(scene: THREE.Scene, enabled: boolean): void;
+  setFogDensityOverride(density: number | null): void;
   dispose(): void;
 }
 
@@ -124,7 +125,11 @@ export function createEveningHDRI(renderer: THREE.WebGLRenderer): EveningHDRICon
   const twilightColor = new THREE.Color(TWILIGHT_HORIZON_HEX);
   const flatFogColor = new THREE.Color(0x20324a);
 
+  let fogDensityOverride: number | null = null;
+  let lastEnabled = true;
+
   const applyToggle = (scene: THREE.Scene, enabled: boolean): void => {
+    lastEnabled = enabled;
     if (scene.environment !== envRenderTarget.texture) {
       scene.environment = envRenderTarget.texture;
     }
@@ -134,7 +139,12 @@ export function createEveningHDRI(renderer: THREE.WebGLRenderer): EveningHDRICon
     scene.environmentIntensity = enabled ? 0.85 : 0.0;
     scene.background = enabled ? skyTexture : FALLBACK_BG;
     sharedFog.color.copy(enabled ? twilightColor : flatFogColor);
-    sharedFog.density = enabled ? 0.000056 : 0.000036;
+    sharedFog.density = fogDensityOverride ?? (enabled ? 0.000056 : 0.000036);
+  };
+
+  const setFogDensityOverride = (density: number | null): void => {
+    fogDensityOverride = density;
+    sharedFog.density = density ?? (lastEnabled ? 0.000056 : 0.000036);
   };
 
   // Ensure initial state reflects shared bus
@@ -145,6 +155,7 @@ export function createEveningHDRI(renderer: THREE.WebGLRenderer): EveningHDRICon
     envRenderTarget,
     sunDirection,
     applyToggle,
+    setFogDensityOverride,
     dispose: () => {
       skyTexture.dispose();
       envRenderTarget.dispose();

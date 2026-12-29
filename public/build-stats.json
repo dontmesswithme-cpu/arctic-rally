@@ -1,26 +1,26 @@
 {
-  "generatedAt": "2026-12-29T19:31:08.666Z",
+  "generatedAt": "2026-12-29T20:00:12.759Z",
   "totals": {
-    "rawBytes": 24979595,
-    "gzipBytes": 16099490,
-    "jsWasmRawBytes": 5537117,
-    "jsWasmGzipBytes": 1797977,
-    "initialBootRawBytes": 3997714,
-    "initialBootGzipBytes": 1161424,
+    "rawBytes": 25016063,
+    "gzipBytes": 16108764,
+    "jsWasmRawBytes": 5560260,
+    "jsWasmGzipBytes": 1804250,
+    "initialBootRawBytes": 4034182,
+    "initialBootGzipBytes": 1170696,
     "lazyRawBytes": 20981881,
-    "lazyGzipBytes": 14938066,
+    "lazyGzipBytes": 14938068,
     "lazyPathTracerBytes": 208352,
     "initialContainsPathTracer": false
   },
   "categories": {
     "js": {
-      "rawBytes": 2454619,
-      "gzipBytes": 549746,
+      "rawBytes": 2477762,
+      "gzipBytes": 556019,
       "count": 14
     },
     "css": {
-      "rawBytes": 17234,
-      "gzipBytes": 3908,
+      "rawBytes": 28473,
+      "gzipBytes": 6024,
       "count": 1
     },
     "wasm": {
@@ -29,17 +29,17 @@
       "count": 3
     },
     "other": {
-      "rawBytes": 19425244,
-      "gzipBytes": 14297605,
-      "count": 11
+      "rawBytes": 19427330,
+      "gzipBytes": 14298490,
+      "count": 12
     }
   },
   "files": [
     {
-      "path": "assets/GLTFLoader-CpFgX7Kd.js",
+      "path": "assets/GLTFLoader-DjO5V9gL.js",
       "kind": "js",
       "rawBytes": 45288,
-      "gzipBytes": 13170,
+      "gzipBytes": 13172,
       "tier": "lazy"
     },
     {
@@ -85,17 +85,17 @@
       "tier": "lazy"
     },
     {
-      "path": "assets/index-BRlTB17q.css",
-      "kind": "css",
-      "rawBytes": 17234,
-      "gzipBytes": 3908,
+      "path": "assets/index-B9iNgy38.js",
+      "kind": "js",
+      "rawBytes": 354525,
+      "gzipBytes": 108799,
       "tier": "initial"
     },
     {
-      "path": "assets/index-Buo2Edyt.js",
-      "kind": "js",
-      "rawBytes": 331382,
-      "gzipBytes": 102528,
+      "path": "assets/index-Csees78R.css",
+      "kind": "css",
+      "rawBytes": 28473,
+      "gzipBytes": 6024,
       "tier": "initial"
     },
     {
@@ -234,8 +234,15 @@
     {
       "path": "index.html",
       "kind": "other",
-      "rawBytes": 2398,
-      "gzipBytes": 972,
+      "rawBytes": 3841,
+      "gzipBytes": 1435,
+      "tier": "initial"
+    },
+    {
+      "path": "manifest.webmanifest",
+      "kind": "other",
+      "rawBytes": 643,
+      "gzipBytes": 422,
       "tier": "initial"
     }
   ]

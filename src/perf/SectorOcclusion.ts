@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { StageSplines } from '@world/StageSplines';
+import type { PVSConfig } from './QualityPreset';
 
 const CELL_COUNT = 25; // ~200 m intervals along the 5.0 km stage
 
@@ -8,6 +9,11 @@ interface RegisteredObject {
   /** Bitmask over the 25 spline cells indicating where this object is conservatively potentially visible. */
   pvsMask: number;
   alwaysVisible: boolean;
+  cx: number;
+  cz: number;
+  radius: number;
+  objS: number;
+  isTunnelObj: boolean;
 }
 
 export interface SectorOcclusionStats {
@@ -16,6 +22,16 @@ export interface SectorOcclusionStats {
   occludedCount: number;
   activeCell: number;
 }
+
+const DEFAULT_PVS: PVSConfig = {
+  tunnelSameDist: 1800,
+  tunnelOtherDist: 1100,
+  townDist: 2200,
+  openDist: 3200,
+  tunnelDeltaS: 0.18,
+  townDeltaS: 0.24,
+  openDeltaS: 0.30,
+};
 
 /**
  * Phase 3 Step 2: Track-Spline Sector & Portal Occlusion Culling.
@@ -37,6 +53,7 @@ export class SectorOcclusion {
   constructor(
     splines: StageSplines,
     groups: THREE.Object3D[],
+    initialPvs: PVSConfig = DEFAULT_PVS,
   ) {
     // Pre-sample 25 spline cell centers (200 m intervals)
     for (let c = 0; c < CELL_COUNT; c++) {
@@ -48,7 +65,7 @@ export class SectorOcclusion {
       rootGroup.updateMatrixWorld(true);
       for (const child of rootGroup.children) {
         if (child.name.startsWith('OuterMountainSkirt') || child.name === 'AO_Static_Layer') {
-          this.items.push({ obj: child, pvsMask: 0x1ffffff, alwaysVisible: true });
+          this.items.push({ obj: child, pvsMask: 0x1ffffff, alwaysVisible: true, cx: 0, cz: 0, radius: 0, objS: 0, isTunnelObj: false });
           continue;
         }
 
@@ -64,7 +81,7 @@ export class SectorOcclusion {
         }
 
         if (this.tmpBox.isEmpty()) {
-          this.items.push({ obj: child, pvsMask: 0x1ffffff, alwaysVisible: true });
+          this.items.push({ obj: child, pvsMask: 0x1ffffff, alwaysVisible: true, cx: 0, cz: 0, radius: 0, objS: 0, isTunnelObj: false });
           continue;
         }
 
@@ -75,38 +92,60 @@ export class SectorOcclusion {
         const objS = objQuery.s;
         const isTunnelObj = objS >= 0.42 && objS <= 0.60;
 
-        let mask = 0;
-        for (let c = 0; c < CELL_COUNT; c++) {
-          const cellS = (c + 0.5) / CELL_COUNT;
-          const cellPos = this.cellCenters[c];
-          const inTunnelCell = cellS >= 0.44 && cellS <= 0.58;
-          const inTownCell = cellS >= 0.80 && cellS <= 0.96;
-
-          const maxWorldDist = inTunnelCell
-            ? isTunnelObj
-              ? 1800
-              : 1100
-            : inTownCell
-              ? 2200
-              : 3200;
-          const maxDeltaS = inTunnelCell ? 0.18 : inTownCell ? 0.24 : 0.30;
-
-          const distXZ = Math.hypot(this.tmpCenter.x - cellPos.x, this.tmpCenter.z - cellPos.z) - radius;
-          const rawDelta = Math.abs(objS - cellS);
-          const deltaS = Math.min(rawDelta, 1.0 - rawDelta);
-
-          if (distXZ <= maxWorldDist || deltaS <= maxDeltaS) {
-            mask |= 1 << c;
-          }
-        }
-
-        // Always keep at least the closest cell visible
-        const ownCell = Math.max(0, Math.min(CELL_COUNT - 1, Math.floor(objS * CELL_COUNT)));
-        mask |= 1 << ownCell;
-
-        this.items.push({ obj: child, pvsMask: mask, alwaysVisible: false });
+        this.items.push({
+          obj: child,
+          pvsMask: 0x1ffffff,
+          alwaysVisible: false,
+          cx: this.tmpCenter.x,
+          cz: this.tmpCenter.z,
+          radius,
+          objS,
+          isTunnelObj,
+        });
       }
     }
+
+    this.applyPreset(initialPvs);
+  }
+
+  /** Recomputes 25-cell PVS bitmasks for the active quality preset and forces a visibility refresh. */
+  applyPreset(cfg: PVSConfig): void {
+    for (let i = 0; i < this.items.length; i++) {
+      const it = this.items[i];
+      if (it.alwaysVisible) continue;
+
+      let mask = 0;
+      for (let c = 0; c < CELL_COUNT; c++) {
+        const cellS = (c + 0.5) / CELL_COUNT;
+        const cellPos = this.cellCenters[c];
+        const inTunnelCell = cellS >= 0.44 && cellS <= 0.58;
+        const inTownCell = cellS >= 0.80 && cellS <= 0.96;
+
+        const maxWorldDist = inTunnelCell
+          ? it.isTunnelObj
+            ? cfg.tunnelSameDist
+            : cfg.tunnelOtherDist
+          : inTownCell
+            ? cfg.townDist
+            : cfg.openDist;
+        const maxDeltaS = inTunnelCell ? cfg.tunnelDeltaS : inTownCell ? cfg.townDeltaS : cfg.openDeltaS;
+
+        const distXZ = Math.hypot(it.cx - cellPos.x, it.cz - cellPos.z) - it.radius;
+        const rawDelta = Math.abs(it.objS - cellS);
+        const deltaS = Math.min(rawDelta, 1.0 - rawDelta);
+
+        if (distXZ <= maxWorldDist || deltaS <= maxDeltaS) {
+          mask |= 1 << c;
+        }
+      }
+
+      // Always keep at least the closest cell visible
+      const ownCell = Math.max(0, Math.min(CELL_COUNT - 1, Math.floor(it.objS * CELL_COUNT)));
+      mask |= 1 << ownCell;
+      it.pvsMask = mask;
+    }
+
+    this.lastCell = -1;
   }
 
   /**

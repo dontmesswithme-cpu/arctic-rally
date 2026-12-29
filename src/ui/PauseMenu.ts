@@ -1,4 +1,6 @@
 import type { AudioBus } from '@audio/AudioBus';
+import type { QualityPresetId } from '@perf/QualityPreset';
+import type { TouchSteerMode } from '@ui/TouchControls';
 
 export interface PauseStats {
   sectorLabel: string;
@@ -17,6 +19,16 @@ export interface PauseMenuCallbacks {
   onRespawn: () => void;
   onOpenPhotoMode: () => void;
   onSwitchMode: (mode: 'proving' | 'stage') => void;
+  allowPhotoMode?: boolean;
+  getQualityPreset?: () => QualityPresetId;
+  onSelectQualityPreset?: (id: QualityPresetId) => void;
+  getTouchSettings?: () => { enabled: boolean; mode: TouchSteerMode; autoAccel: boolean };
+  onSetTouchEnabled?: (enabled: boolean) => void;
+  onSetTouchMode?: (mode: TouchSteerMode) => void;
+  onSetAutoAccel?: (autoAccel: boolean) => void;
+  onRecalibrateTilt?: () => void;
+  onToggleMobileTelemetry?: () => boolean;
+  onToggleMobileDebug?: () => boolean;
 }
 
 function formatLapTime(sec: number | null): string {
@@ -30,12 +42,13 @@ function formatLapTime(sec: number | null): string {
 }
 
 /**
- * Frosted-glass Escape Pause Menu matching the Arctic Rally twilight motorsport UI.
+ * Frosted-glass Escape / Mobile Pause Menu matching the Arctic Rally twilight motorsport UI.
  * Pauses physics, shader time, and cleanly ducks Web Audio while open.
  */
 export class PauseMenu {
   private readonly root: HTMLDivElement;
   private readonly resumeBtn: HTMLButtonElement;
+  private readonly photoBtn: HTMLButtonElement;
   private readonly sectorEl: HTMLSpanElement;
   private readonly lapEl: HTMLSpanElement;
   private readonly timeEl: HTMLSpanElement;
@@ -43,6 +56,12 @@ export class PauseMenu {
   private readonly speedEl: HTMLSpanElement;
   private readonly sliders: Array<{ channel: 'master' | 'sfx' | 'music'; input: HTMLInputElement; pct: HTMLSpanElement }> = [];
   private readonly muteBtn: HTMLButtonElement;
+  private readonly qualityButtons: Array<{ id: QualityPresetId; btn: HTMLButtonElement }> = [];
+  private readonly qualityNote: HTMLDivElement | null = null;
+  private readonly steerButtons: Array<{ mode: TouchSteerMode; btn: HTMLButtonElement }> = [];
+  private readonly touchEnableBtn: HTMLButtonElement | null = null;
+  private readonly autoAccelBtn: HTMLButtonElement | null = null;
+  private readonly recalibTiltBtn: HTMLButtonElement | null = null;
   private open = false;
 
   constructor(
@@ -129,10 +148,11 @@ export class PauseMenu {
       this.callbacks.onRespawn();
     });
 
-    const photoBtn = makeAction('Photo Mode (Path-Traced)', 'P', () => {
+    this.photoBtn = makeAction('Photo Mode (Path-Traced)', 'P', () => {
       this.setOpen(false);
       this.callbacks.onOpenPhotoMode();
     });
+    this.photoBtn.hidden = callbacks.allowPhotoMode === false;
 
     const nextMode: 'proving' | 'stage' = callbacks.currentMode === 'proving' ? 'stage' : 'proving';
     const switchBtn = makeAction(
@@ -141,7 +161,137 @@ export class PauseMenu {
       () => this.callbacks.onSwitchMode(nextMode),
     );
 
-    actions.append(this.resumeBtn, restartBtn, respawnBtn, photoBtn, switchBtn);
+    actions.append(this.resumeBtn, restartBtn, respawnBtn, this.photoBtn, switchBtn);
+
+    // Optional Graphics Preset switcher
+    let qualityGroup: HTMLDivElement | null = null;
+    if (callbacks.getQualityPreset && callbacks.onSelectQualityPreset) {
+      qualityGroup = document.createElement('div');
+      qualityGroup.className = 'pause-mobile-group';
+      const qHead = document.createElement('div');
+      qHead.className = 'pause-section-head';
+      qHead.innerHTML = '<span>GRAPHICS PRESET</span>';
+      const seg = document.createElement('div');
+      seg.className = 'pause-seg-row';
+      const presets: Array<{ id: QualityPresetId; label: string }> = [
+        { id: 'mobile', label: 'MOBILE' },
+        { id: 'balanced', label: 'BALANCED' },
+        { id: 'ultra', label: 'ULTRA' },
+      ];
+      for (const p of presets) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pause-seg-btn';
+        btn.textContent = p.label;
+        btn.addEventListener('click', () => {
+          this.callbacks.onSelectQualityPreset?.(p.id);
+          this.syncSettingsUI();
+          if (this.qualityNote) {
+            this.qualityNote.textContent = `Applied ${p.label}. Reload to rebuild MSAA/bloom buffers.`;
+          }
+        });
+        seg.append(btn);
+        this.qualityButtons.push({ id: p.id, btn });
+      }
+      this.qualityNote = document.createElement('div');
+      this.qualityNote.className = 'pause-note';
+      this.qualityNote.textContent = 'Culling, fog, shadows & DRS update live.';
+      qualityGroup.append(qHead, seg, this.qualityNote);
+    }
+
+    // Optional Touch Controls switcher
+    let touchGroup: HTMLDivElement | null = null;
+    if (callbacks.getTouchSettings && callbacks.onSetTouchMode) {
+      touchGroup = document.createElement('div');
+      touchGroup.className = 'pause-mobile-group';
+      const tHead = document.createElement('div');
+      tHead.className = 'pause-section-head';
+      tHead.innerHTML = '<span>TOUCH CONTROLS (ASPHALT 8)</span>';
+
+      const seg = document.createElement('div');
+      seg.className = 'pause-seg-row';
+      const modes: Array<{ mode: TouchSteerMode; label: string }> = [
+        { mode: 'tap', label: 'TAP L/R' },
+        { mode: 'buttons', label: 'ARROWS' },
+        { mode: 'tilt', label: 'TILT' },
+      ];
+      for (const m of modes) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pause-seg-btn';
+        btn.textContent = m.label;
+        btn.addEventListener('click', () => {
+          this.callbacks.onSetTouchMode?.(m.mode);
+          this.syncSettingsUI();
+        });
+        seg.append(btn);
+        this.steerButtons.push({ mode: m.mode, btn });
+      }
+
+      const chips = document.createElement('div');
+      chips.className = 'pause-chip-row';
+
+      if (callbacks.onSetTouchEnabled) {
+        this.touchEnableBtn = document.createElement('button');
+        this.touchEnableBtn.type = 'button';
+        this.touchEnableBtn.className = 'pause-chip-btn';
+        this.touchEnableBtn.addEventListener('click', () => {
+          const cur = this.callbacks.getTouchSettings?.().enabled ?? false;
+          this.callbacks.onSetTouchEnabled?.(!cur);
+          this.syncSettingsUI();
+        });
+        chips.append(this.touchEnableBtn);
+      }
+
+      if (callbacks.onSetAutoAccel) {
+        this.autoAccelBtn = document.createElement('button');
+        this.autoAccelBtn.type = 'button';
+        this.autoAccelBtn.className = 'pause-chip-btn';
+        this.autoAccelBtn.addEventListener('click', () => {
+          const cur = this.callbacks.getTouchSettings?.().autoAccel ?? true;
+          this.callbacks.onSetAutoAccel?.(!cur);
+          this.syncSettingsUI();
+        });
+        chips.append(this.autoAccelBtn);
+      }
+
+      if (callbacks.onRecalibrateTilt) {
+        this.recalibTiltBtn = document.createElement('button');
+        this.recalibTiltBtn.type = 'button';
+        this.recalibTiltBtn.className = 'pause-chip-btn';
+        this.recalibTiltBtn.textContent = 'ZERO TILT';
+        this.recalibTiltBtn.addEventListener('click', () => {
+          this.callbacks.onRecalibrateTilt?.();
+        });
+        chips.append(this.recalibTiltBtn);
+      }
+
+      if (callbacks.onToggleMobileTelemetry) {
+        const telBtn = document.createElement('button');
+        telBtn.type = 'button';
+        telBtn.className = 'pause-chip-btn';
+        telBtn.textContent = 'STATS';
+        telBtn.addEventListener('click', () => {
+          const shown = this.callbacks.onToggleMobileTelemetry?.() ?? false;
+          telBtn.classList.toggle('is-active', shown);
+        });
+        chips.append(telBtn);
+      }
+
+      if (callbacks.onToggleMobileDebug) {
+        const dbgBtn = document.createElement('button');
+        dbgBtn.type = 'button';
+        dbgBtn.className = 'pause-chip-btn';
+        dbgBtn.textContent = 'DEBUG';
+        dbgBtn.addEventListener('click', () => {
+          const shown = this.callbacks.onToggleMobileDebug?.() ?? false;
+          dbgBtn.classList.toggle('is-active', shown);
+        });
+        chips.append(dbgBtn);
+      }
+
+      touchGroup.append(tHead, seg, chips);
+    }
 
     // Quick Audio mixer synced directly with AudioBus
     const audioBox = document.createElement('div');
@@ -187,10 +337,10 @@ export class PauseMenu {
       this.sliders.push({ channel: ch.channel, input, pct });
     }
 
-    // Compact Controls footer
-    const controls = document.createElement('div');
-    controls.className = 'pause-controls';
-    controls.innerHTML =
+    // Compact Controls footer (desktop vs touch)
+    const controlsDesktop = document.createElement('div');
+    controlsDesktop.className = 'pause-controls pause-controls-desktop';
+    controlsDesktop.innerHTML =
       '<span><kbd>WASD</kbd> Drive</span>' +
       '<span><kbd>Space</kbd> Drift</span>' +
       '<span><kbd>Shift</kbd> Boost</span>' +
@@ -198,10 +348,18 @@ export class PauseMenu {
       '<span><kbd>M</kbd> Map</span>' +
       '<span><kbd>F1</kbd> Debug</span>';
 
-    card.append(header, statsGrid, actions, audioBox, controls);
+    const controlsTouch = document.createElement('div');
+    controlsTouch.className = 'pause-controls pause-controls-touch';
+    controlsTouch.textContent = 'Tap L/R or Tilt to steer · Hold DRIFT to slide/brake · NITRO for boost';
+
+    card.append(header, statsGrid, actions);
+    if (qualityGroup) card.append(qualityGroup);
+    if (touchGroup) card.append(touchGroup);
+    card.append(audioBox, controlsDesktop, controlsTouch);
     this.root.append(backdrop, card);
     container.append(this.root);
     this.syncAudioUI();
+    this.syncSettingsUI();
   }
 
   private syncAudioUI(): void {
@@ -213,6 +371,33 @@ export class PauseMenu {
     }
     this.muteBtn.textContent = vols.muted ? 'MUTED' : 'MUTE';
     this.muteBtn.classList.toggle('is-muted', vols.muted);
+  }
+
+  private syncSettingsUI(): void {
+    const q = this.callbacks.getQualityPreset?.();
+    if (q) {
+      for (const item of this.qualityButtons) {
+        item.btn.classList.toggle('is-active', item.id === q);
+      }
+      this.photoBtn.hidden = q === 'mobile';
+    }
+    const ts = this.callbacks.getTouchSettings?.();
+    if (ts) {
+      for (const item of this.steerButtons) {
+        item.btn.classList.toggle('is-active', item.mode === ts.mode);
+      }
+      if (this.touchEnableBtn) {
+        this.touchEnableBtn.textContent = ts.enabled ? 'TOUCH ON' : 'TOUCH OFF';
+        this.touchEnableBtn.classList.toggle('is-active', ts.enabled);
+      }
+      if (this.autoAccelBtn) {
+        this.autoAccelBtn.textContent = ts.autoAccel ? 'AUTO-GAS ON' : 'MANUAL GAS';
+        this.autoAccelBtn.classList.toggle('is-active', ts.autoAccel);
+      }
+      if (this.recalibTiltBtn) {
+        this.recalibTiltBtn.hidden = ts.mode !== 'tilt';
+      }
+    }
   }
 
   private syncStats(): void {
@@ -239,6 +424,7 @@ export class PauseMenu {
     if (open) {
       this.syncStats();
       this.syncAudioUI();
+      this.syncSettingsUI();
       this.resumeBtn.focus({ preventScroll: true });
     }
     this.callbacks.onPauseChange(open);

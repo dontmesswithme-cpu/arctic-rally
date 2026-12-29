@@ -8,6 +8,7 @@ export interface OctahedralImpostorSystem {
   group: THREE.Group;
   enabled: boolean;
   setEnabled(on: boolean): void;
+  setDistanceRange(minDist: number, maxDist: number): void;
   getAtlasStats(): { archetypes: number; grid: number; framesPerArchetype: number; activeImpostors: number };
   update(cameraPos: THREE.Vector3): void;
   dispose(): void;
@@ -498,8 +499,8 @@ export function buildOctahedralImpostors(
   scene.add(group);
 
   const lastCam = new THREE.Vector3(Infinity, Infinity, Infinity);
-  const MIN_DIST_SQ = 350 * 350;
-  const MAX_DIST_SQ = 1450 * 1450;
+  let minDistSq = 350 * 350;
+  let maxDistSq = 1450 * 1450;
 
   const update = (cameraPos: THREE.Vector3): void => {
     if (!impostorMesh || !isEnabled) {
@@ -517,7 +518,7 @@ export function buildOctahedralImpostors(
       const dy = srcPositions[i * 3 + 1] - cameraPos.y;
       const dz = srcPositions[i * 3 + 2] - cameraPos.z;
       const dSq = dx * dx + dy * dy + dz * dz;
-      if (dSq >= MIN_DIST_SQ && dSq <= MAX_DIST_SQ) {
+      if (dSq >= minDistSq && dSq <= maxDistSq) {
         tmpM.fromArray(srcMatrices, i * 16);
         impostorMesh.setMatrixAt(outIdx++, tmpM);
       }
@@ -535,6 +536,11 @@ export function buildOctahedralImpostors(
     setEnabled(on: boolean) {
       isEnabled = on;
       group.visible = on;
+      lastCam.set(Infinity, Infinity, Infinity);
+    },
+    setDistanceRange(minDist: number, maxDist: number) {
+      minDistSq = Math.max(0, minDist) * Math.max(0, minDist);
+      maxDistSq = Math.max(minDist, maxDist) * Math.max(minDist, maxDist);
       lastCam.set(Infinity, Infinity, Infinity);
     },
     getAtlasStats: () => ({
