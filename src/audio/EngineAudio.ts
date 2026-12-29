@@ -1,6 +1,7 @@
 import type { VehicleTelemetry } from '@vehicle/VehicleInterface';
 import { SURFACE_IDS } from '@world/SectorTypes';
 import type { AudioBus } from './AudioBus';
+import { VoicePool } from './VoicePool';
 
 function makeSoftClipCurve(samples = 256): Float32Array<ArrayBuffer> {
   const buf = new ArrayBuffer(samples * 4);
@@ -189,12 +190,16 @@ export class EngineAudio {
     }
   }
 
+  private readonly voicePool = new VoicePool(8);
+
   playShiftPop(): void {
     if (!this.bus.ctx || !this.bus.sfxGain || !this.noiseBuffer) return;
     const ctx = this.bus.ctx;
     const t = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
+    const slot = this.voicePool.acquire(0.11, 1, () => src.stop());
+    if (!slot) return;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 1100;
@@ -213,6 +218,8 @@ export class EngineAudio {
     const ctx = this.bus.ctx;
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
+    const slot = this.voicePool.acquire(0.25, 2, () => osc.stop());
+    if (!slot) return;
     osc.type = metallic ? 'sawtooth' : 'sine';
     osc.frequency.setValueAtTime(metallic ? 240 : 95, t);
     osc.frequency.exponentialRampToValueAtTime(metallic ? 90 : 32, t + 0.18);
@@ -242,6 +249,7 @@ export class EngineAudio {
   }
 
   dispose(): void {
+    this.voicePool.stopAll();
     this.oscA?.stop();
     this.oscB?.stop();
     this.subOsc?.stop();

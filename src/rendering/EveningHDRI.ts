@@ -11,7 +11,7 @@ export interface EveningHDRIController {
 }
 
 const FALLBACK_BG = new THREE.Color(0x162436);
-const TWILIGHT_HORIZON_HEX = 0x3b4e68;
+const TWILIGHT_HORIZON_HEX = 0x2f435e;
 
 /**
  * Generates a procedural HDR equirectangular alpine twilight sky (512 x 256 FloatType)
@@ -22,8 +22,8 @@ const TWILIGHT_HORIZON_HEX = 0x3b4e68;
  * on toggle so toggling uHDRIEnabled never triggers WebGL2 shader recompilation.
  */
 export function createEveningHDRI(renderer: THREE.WebGLRenderer): EveningHDRIController {
-  const width = 512;
-  const height = 256;
+  const width = 1024;
+  const height = 512;
   const data = new Uint16Array(width * height * 4);
   const toHalf = THREE.DataUtils.toHalfFloat;
   const halfOne = toHalf(1.0);
@@ -120,7 +120,7 @@ export function createEveningHDRI(renderer: THREE.WebGLRenderer): EveningHDRICon
   pmrem.dispose();
 
   // Keep a single FogExp2 instance bound permanently so toggling never recompiles shaders
-  const sharedFog = new THREE.FogExp2(TWILIGHT_HORIZON_HEX, 0.00046);
+  const sharedFog = new THREE.FogExp2(TWILIGHT_HORIZON_HEX, 0.000056);
   const twilightColor = new THREE.Color(TWILIGHT_HORIZON_HEX);
   const flatFogColor = new THREE.Color(0x20324a);
 
@@ -131,10 +131,10 @@ export function createEveningHDRI(renderer: THREE.WebGLRenderer): EveningHDRICon
     if (scene.fog !== sharedFog) {
       scene.fog = sharedFog;
     }
-    scene.environmentIntensity = enabled ? 0.78 : 0.0;
+    scene.environmentIntensity = enabled ? 0.85 : 0.0;
     scene.background = enabled ? skyTexture : FALLBACK_BG;
     sharedFog.color.copy(enabled ? twilightColor : flatFogColor);
-    sharedFog.density = enabled ? 0.00044 : 0.00028;
+    sharedFog.density = enabled ? 0.000056 : 0.000036;
   };
 
   // Ensure initial state reflects shared bus

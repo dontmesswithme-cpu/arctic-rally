@@ -73,30 +73,27 @@ export class SectorOcclusion {
         const radius = Math.hypot(this.tmpSize.x, this.tmpSize.z) * 0.5;
         const objQuery = splines.query(this.tmpCenter.x, this.tmpCenter.z);
         const objS = objQuery.s;
-        const isTunnelObj = objS >= 0.43 && objS <= 0.57;
+        const isTunnelObj = objS >= 0.42 && objS <= 0.60;
 
         let mask = 0;
         for (let c = 0; c < CELL_COUNT; c++) {
           const cellS = (c + 0.5) / CELL_COUNT;
           const cellPos = this.cellCenters[c];
-          const inTunnelCell = cellS >= 0.445 && cellS <= 0.555;
-          const inTownCell = cellS >= 0.80;
+          const inTunnelCell = cellS >= 0.44 && cellS <= 0.58;
+          const inTownCell = cellS >= 0.80 && cellS <= 0.96;
 
-          // Conservative portal visibility radius:
-          // - Inside Sector 3 rock tunnels: strict portal occlusion hides distant S1/S5
-          // - Inside Sector 5 downtown street canyon: hide distant S1/S2 mountain chunks
-          // - Open alpine sectors (S1, S2, S4): generous sightline so zero horizon pop-in
           const maxWorldDist = inTunnelCell
             ? isTunnelObj
-              ? 680
-              : 460
+              ? 3400
+              : 2600
             : inTownCell
-              ? 780
-              : 960;
-          const maxDeltaS = inTunnelCell ? 0.16 : inTownCell ? 0.24 : 0.30;
+              ? 4100
+              : 5250;
+          const maxDeltaS = 0.5;
 
           const distXZ = Math.hypot(this.tmpCenter.x - cellPos.x, this.tmpCenter.z - cellPos.z) - radius;
-          const deltaS = Math.abs(objS - cellS);
+          const rawDelta = Math.abs(objS - cellS);
+          const deltaS = Math.min(rawDelta, 1.0 - rawDelta);
 
           if (distXZ <= maxWorldDist || deltaS <= maxDeltaS) {
             mask |= 1 << c;

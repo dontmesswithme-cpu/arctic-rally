@@ -14,42 +14,42 @@ export interface CascadeConfig {
 }
 
 const DEFAULT_CASCADES: readonly CascadeConfig[] = [
-  // Cascade 0: crisp near-car & wheel shadows (60 Hz)
+  // Cascade 0: razor-sharp Ultra car, wheel & near-track shadows (4096px, 60 Hz)
   {
     label: 'C0_Near',
-    halfSize: 28,
-    mapSize: 2048,
+    halfSize: 64,
+    mapSize: 4096,
     intensity: 1.2,
-    shadowIntensity: 0.92,
-    bias: -0.00035,
-    normalBias: 0.045,
-    depthSpan: 220,
+    shadowIntensity: 0.94,
+    bias: -0.00032,
+    normalBias: 0.06,
+    depthSpan: 1100,
     updateEveryNFrames: 1,
     moveThresholdM: 0,
   },
-  // Cascade 1: mid-range pines, snowbanks, tunnels & town (30 Hz)
+  // Cascade 1: crisp mid-range pines, snowbanks, tunnels & town (2048px, 60 Hz)
   {
     label: 'C1_Mid',
-    halfSize: 95,
-    mapSize: 1024,
+    halfSize: 475,
+    mapSize: 2048,
     intensity: 0.72,
-    shadowIntensity: 0.85,
-    bias: -0.0006,
-    normalBias: 0.14,
-    depthSpan: 420,
-    updateEveryNFrames: 2,
+    shadowIntensity: 0.88,
+    bias: -0.00065,
+    normalBias: 0.28,
+    depthSpan: 2100,
+    updateEveryNFrames: 1,
     moveThresholdM: 0,
   },
-  // Cascade 2: far ridge & skyline silhouettes (cached, >25 m travel)
+  // Cascade 2: far ridge & valley silhouettes (2048px, refreshed every 25 m)
   {
     label: 'C2_Far',
-    halfSize: 280,
-    mapSize: 1024,
+    halfSize: 1400,
+    mapSize: 2048,
     intensity: 0.43,
-    shadowIntensity: 0.75,
+    shadowIntensity: 0.78,
     bias: -0.001,
-    normalBias: 0.35,
-    depthSpan: 800,
+    normalBias: 0.65,
+    depthSpan: 4000,
     updateEveryNFrames: 0,
     moveThresholdM: 25,
   },
@@ -160,6 +160,14 @@ export class ShadowCascadeSystem {
       const entry = this.cascades[i];
       const cfg = entry.config;
 
+      if (this.lowSpecMode && i > 0) {
+        entry.light.shadow.intensity = 0.0;
+        entry.light.shadow.needsUpdate = false;
+        continue;
+      } else if (enabled) {
+        entry.light.shadow.intensity = cfg.shadowIntensity;
+      }
+
       let shouldUpdate = !entry.initialized;
       if (!shouldUpdate) {
         if (cfg.updateEveryNFrames > 0) {
@@ -208,8 +216,24 @@ export class ShadowCascadeSystem {
     this.frameIndex++;
   }
 
+  private lowSpecMode = false;
+
+  setLowSpecMode(enabled: boolean): void {
+    this.lowSpecMode = enabled;
+    for (let i = 0; i < this.cascades.length; i++) {
+      const entry = this.cascades[i];
+      entry.light.shadow.intensity =
+        !this.lastEnabled || (enabled && i > 0) ? 0.0 : entry.config.shadowIntensity;
+      if (!enabled) entry.initialized = false;
+    }
+  }
+
+  isLowSpecMode(): boolean {
+    return this.lowSpecMode;
+  }
+
   getActiveCascadeCount(): number {
-    return this.cascades.length;
+    return this.lowSpecMode ? Math.min(1, this.cascades.length) : this.cascades.length;
   }
 
   dispose(): void {

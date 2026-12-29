@@ -35,7 +35,7 @@ export class PostProcessingPipeline {
   ) {
     this.camera = camera;
     this.composer = new EffectComposer(renderer, {
-      multisampling: 4,
+      multisampling: 8,
       frameBufferType: THREE.HalfFloatType,
     });
     this.renderPass = new RenderPass(scene, camera);
@@ -47,8 +47,8 @@ export class PostProcessingPipeline {
       luminanceThreshold: 1.08,
       luminanceSmoothing: 0.18,
       intensity: BLOOM_INTENSITY,
-      levels: 6,
-      radius: 0.78,
+      levels: 8,
+      radius: 0.85,
     });
     const rawBloomUpdate = this.bloomEffect.update.bind(this.bloomEffect);
     this.bloomEffect.update = (r, inputBuffer, dt): void => {

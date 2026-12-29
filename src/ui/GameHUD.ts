@@ -6,6 +6,8 @@ export interface GameHudModeInfo {
   mode: 'proving' | 'stage';
   sector: SectorDefinition | null;
   progressS: number; // 0..1
+  stageLengthKm: number;
+  lap: number;
   stageTimeSec: number;
   finished: boolean;
   cameraMode: string;
@@ -42,7 +44,7 @@ export class GameHUD {
     this.sectorEl.textContent = 'PROVING GROUND';
     this.progressEl = document.createElement('span');
     this.progressEl.className = 'rally-progress-pill';
-    this.progressEl.textContent = '0.00 / 5.00 km';
+    this.progressEl.textContent = '0.00 / 4.70 km';
     this.timerEl = document.createElement('span');
     this.timerEl.className = 'rally-timer';
     this.timerEl.textContent = '00:00.0';
@@ -143,12 +145,10 @@ export class GameHUD {
     if (info.mode === 'proving') {
       this.sectorEl.textContent = 'PROVING GROUND';
       this.progressEl.textContent = '400×400m Arena';
-    } else if (info.finished) {
-      this.sectorEl.textContent = 'STAGE FINISH!';
-      this.progressEl.textContent = '5.00 / 5.00 km';
     } else if (info.sector) {
-      this.sectorEl.textContent = `S${info.sector.id} · ${info.sector.name}`;
-      this.progressEl.textContent = `${(info.progressS * 5.0).toFixed(2)} / 5.00 km`;
+      const lenKm = Math.max(0.1, info.stageLengthKm);
+      this.sectorEl.textContent = `LAP ${info.lap} · S${info.sector.id} · ${info.sector.name}`;
+      this.progressEl.textContent = `${(info.progressS * lenKm).toFixed(2)} / ${lenKm.toFixed(2)} km`;
     }
 
     const mins = Math.floor(info.stageTimeSec / 60);

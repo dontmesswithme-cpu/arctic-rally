@@ -127,7 +127,12 @@ export function runBatchManager(
   if (splines && terrainGroup) {
     const chunkMeshes: THREE.Mesh[] = [];
     for (const child of terrainGroup.children) {
-      if (child instanceof THREE.Mesh && !(child instanceof THREE.InstancedMesh)) {
+      if (
+        child instanceof THREE.Mesh &&
+        !(child instanceof THREE.InstancedMesh) &&
+        !child.name.startsWith('OuterMountainSkirt') &&
+        !child.name.startsWith('ValleyFloor')
+      ) {
         chunkMeshes.push(child);
       }
     }

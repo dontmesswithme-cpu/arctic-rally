@@ -170,7 +170,7 @@ export function applySnowAccumulationShader(
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-         normal = normalize(mix(normal, geometryNormal, snowMask * 0.65));`,
+         normal = normalize(mix(normal, nonPerturbedNormal, snowMask * 0.65));`,
       );
   };
   mat.needsUpdate = true;

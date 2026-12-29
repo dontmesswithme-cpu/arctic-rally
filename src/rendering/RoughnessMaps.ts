@@ -127,7 +127,7 @@ export interface RoughnessMapSet {
  * - Rally Tires & Mudflaps: 0.85 - 0.94
  */
 export function createRoughnessMapSet(): RoughnessMapSet {
-  const SIZE = 256;
+  const SIZE = 512;
   const snowH = new Float32Array(SIZE * SIZE);
   const iceH = new Float32Array(SIZE * SIZE);
   const tarmacH = new Float32Array(SIZE * SIZE);
@@ -163,7 +163,7 @@ export function createRoughnessMapSet(): RoughnessMapSet {
     },
     18,
   );
-  const snowNormalMap = makeNormalFromHeight(SIZE, snowH, 1.4, 18);
+  const snowNormalMap = makeNormalFromHeight(SIZE, snowH, 3.4, 18);
 
   const iceRoughnessMap = makeTileableTexture(
     SIZE,

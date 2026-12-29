@@ -11,11 +11,35 @@
     <canvas id="app-canvas" aria-label="Arctic Rally 3D viewport"></canvas>
 
     <div id="loading-overlay" role="status" aria-live="polite">
-      <div class="loading-card">
-        <div class="loading-title">ARCTIC RALLY</div>
-        <div class="loading-status" id="loading-status">Initializing Jolt WASM &amp; WebGL2…</div>
-        <div class="loading-bar-track">
-          <div class="loading-bar-fill" id="loading-bar"></div>
+      <div class="loading-backdrop" aria-hidden="true"></div>
+      <div class="loading-scrim" aria-hidden="true"></div>
+
+      <div class="loading-hud">
+        <div class="loading-top">
+          <div class="loading-stage-pill">
+            <span class="loading-dot"></span>
+            GLACIER SUMMIT DESCENT &middot; 5.00 KM
+          </div>
+          <div class="loading-controls-hint">
+            <span>WASD</span> Drive &nbsp;&middot;&nbsp; <span>SPACE</span> Handbrake &nbsp;&middot;&nbsp; <span>SHIFT</span> Boost &nbsp;&middot;&nbsp; <span>C</span> Cam
+          </div>
+        </div>
+
+        <div class="loading-bottom">
+          <div class="loading-brand">
+            <div class="loading-kicker">WEBGL2 &middot; JOLT PHYSICS WASM &middot; SPECIAL STAGE 01</div>
+            <h1 class="loading-title">ARCTIC <span>RALLY</span></h1>
+          </div>
+
+          <div class="loading-progress-wrap">
+            <div class="loading-meta">
+              <div class="loading-status" id="loading-status">Initializing Jolt WASM &amp; WebGL2…</div>
+              <div class="loading-engine">ACES HDR &middot; STUDDED AWD</div>
+            </div>
+            <div class="loading-bar-track">
+              <div class="loading-bar-fill" id="loading-bar"></div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

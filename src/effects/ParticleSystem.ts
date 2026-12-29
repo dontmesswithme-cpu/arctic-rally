@@ -4,8 +4,8 @@ import { ParticleRingPool } from '@perf/ObjectPool';
 import { SURFACE_IDS } from '@world/SectorTypes';
 import type { RallyCar } from '@vehicle/RallyCar';
 
-const SNOW_COUNT = 260;
-const SPARK_COUNT = 120;
+const SNOW_COUNT = 1024;
+const SPARK_COUNT = 320;
 
 const SNOW_VERT = /* glsl */ `
   attribute float aSize;
@@ -133,6 +133,78 @@ export class ParticleSystem {
     }
   }
 
+  /** Spawns HDR sparks directly at the Jolt contact point reflected away from the obstacle normal. */
+  emitSparksAtContact(
+    origin: THREE.Vector3,
+    normal: THREE.Vector3,
+    baseVel: THREE.Vector3,
+    strength: number,
+  ): void {
+    if (ShaderUniformBus.uParticlesEnabled.value < 0.5) return;
+    const burst = Math.max(10, Math.min(34, Math.round(strength * 34)));
+    // Compute reflected velocity component so sparks shower naturally along the scraping barrier
+    const vn = baseVel.x * normal.x + baseVel.y * normal.y + baseVel.z * normal.z;
+    const rx = baseVel.x - 1.45 * vn * normal.x;
+    const ry = baseVel.y - 1.45 * vn * normal.y;
+    const rz = baseVel.z - 1.45 * vn * normal.z;
+    for (let i = 0; i < burst; i++) {
+      const spread = 2.2 + strength * 6.5;
+      const outKick = 2.4 + Math.random() * (4.5 + strength * 5.0);
+      this.sparkPool.spawn(
+        origin.x + normal.x * 0.08 + (Math.random() - 0.5) * 0.14,
+        origin.y + normal.y * 0.08 + (Math.random() - 0.5) * 0.14,
+        origin.z + normal.z * 0.08 + (Math.random() - 0.5) * 0.14,
+        rx * 0.38 + normal.x * outKick + (Math.random() - 0.5) * spread,
+        Math.max(1.2, ry * 0.28 + 1.8 + Math.random() * 4.8),
+        rz * 0.38 + normal.z * outKick + (Math.random() - 0.5) * spread,
+        0.22 + Math.random() * 0.38,
+        0.20 + Math.random() * 0.24,
+        1.0,
+      );
+    }
+  }
+
+  /** Spawns contact-point dust clouds, rock grit, bark splinters, or snow spray tinted per material. */
+  emitMaterialBurst(
+    origin: THREE.Vector3,
+    normal: THREE.Vector3,
+    baseVel: THREE.Vector3,
+    strength: number,
+    material: 'concrete' | 'wood' | 'metal' | 'rock' | 'snow',
+  ): void {
+    if (ShaderUniformBus.uParticlesEnabled.value < 0.5) return;
+    let cr = 0.78;
+    let cg = 0.82;
+    let cb = 0.88;
+    if (material === 'concrete') {
+      cr = 0.62; cg = 0.63; cb = 0.65;
+    } else if (material === 'rock') {
+      cr = 0.48; cg = 0.50; cb = 0.54;
+    } else if (material === 'wood') {
+      cr = 0.42; cg = 0.28; cb = 0.17;
+    } else if (material === 'metal') {
+      cr = 0.72; cg = 0.74; cb = 0.78;
+    }
+    const count = Math.max(6, Math.min(20, Math.round(6 + strength * 14)));
+    for (let i = 0; i < count; i++) {
+      const out = 1.6 + Math.random() * (3.5 + strength * 4.0);
+      this.snowPool.spawn(
+        origin.x + normal.x * 0.12 + (Math.random() - 0.5) * 0.3,
+        origin.y + normal.y * 0.12 + (Math.random() - 0.5) * 0.25,
+        origin.z + normal.z * 0.12 + (Math.random() - 0.5) * 0.3,
+        baseVel.x * 0.18 + normal.x * out + (Math.random() - 0.5) * 3.8,
+        1.2 + Math.random() * (3.2 + strength * 3.0),
+        baseVel.z * 0.18 + normal.z * out + (Math.random() - 0.5) * 3.8,
+        0.55 + Math.random() * 0.75,
+        1.15 + Math.random() * (1.2 + strength * 1.1),
+        0.52 + strength * 0.26,
+        cr,
+        cg,
+        cb,
+      );
+    }
+  }
+
   update(dt: number, car: RallyCar): void {
     const enabled = ShaderUniformBus.uParticlesEnabled.value >= 0.5;
     if (!enabled) {
@@ -187,7 +259,7 @@ export class ParticleSystem {
     }
 
     // Hide empty point clouds so idle cars emit zero particle draw calls
-    const aliveSnow = this.snowPool.step(dt, -3.2, 1.35);
+    const aliveSnow = this.snowPool.step(dt, -4.6, 1.35);
     const aliveSparks = this.sparkPool.step(dt, -14.0, 0.35);
     this.snowPoints.visible = aliveSnow > 0;
     this.sparkPoints.visible = aliveSparks > 0;

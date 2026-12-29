@@ -16,6 +16,15 @@ export interface DebugPanelCallbacks {
   onAudioMute?: (muted: boolean) => void;
   onJumpSector?: (progressS: number) => void;
   onRunBenchmark?: (reportContainer: HTMLElement) => void;
+  onToggleHiZ?: (enabled: boolean) => string;
+  onToggleOctaImpostors?: (enabled: boolean) => string;
+  onToggleCrossedCards?: (enabled: boolean) => string;
+  onToggleClassicBillboards?: (enabled: boolean) => string;
+  onToggleBVHDebug?: (enabled: boolean) => void;
+  onToggleAutoDRS?: (enabled: boolean) => string;
+  onToggleSunFlare?: (enabled: boolean) => string;
+  onToggleLowSpecShadows?: (enabled: boolean) => string;
+  getJobSystemStatus?: () => string;
   currentMode?: 'proving' | 'stage';
 }
 
@@ -294,6 +303,166 @@ export class DebugPanel {
     });
 
     actions.append(this.photoModeBtn, this.wireframeBtn, this.replayBtn, benchBtn, copyBtn);
+
+    if (
+      this.callbacks.onToggleHiZ ||
+      this.callbacks.onToggleOctaImpostors ||
+      this.callbacks.onToggleBVHDebug ||
+      this.callbacks.onToggleAutoDRS ||
+      this.callbacks.onToggleSunFlare ||
+      this.callbacks.onToggleLowSpecShadows
+    ) {
+      const p4Header = document.createElement('div');
+      p4Header.className = 'debug-section-title';
+      p4Header.textContent = 'Phase 4 Engine Systems';
+      body.append(p4Header);
+
+      const p4Actions = document.createElement('div');
+      p4Actions.className = 'debug-actions';
+
+      if (this.callbacks.onToggleHiZ) {
+        let hizOn = true;
+        const hizBtn = document.createElement('button');
+        hizBtn.type = 'button';
+        hizBtn.className = 'debug-btn is-active';
+        hizBtn.textContent = 'Hi-Z + Frustum Occlusion: ON';
+        hizBtn.addEventListener('click', () => {
+          hizOn = !hizOn;
+          const info = this.callbacks.onToggleHiZ?.(hizOn) ?? '';
+          hizBtn.textContent = `Hi-Z + Frustum Occlusion: ${hizOn ? 'ON' : 'OFF'}`;
+          hizBtn.classList.toggle('is-active', hizOn);
+          this.flashStatus(info || `Hi-Z occlusion ${hizOn ? 'enabled' : 'disabled'}.`);
+        });
+        p4Actions.append(hizBtn);
+      }
+
+      if (this.callbacks.onToggleOctaImpostors) {
+        let impOn = true;
+        const impBtn = document.createElement('button');
+        impBtn.type = 'button';
+        impBtn.className = 'debug-btn is-active';
+        impBtn.textContent = 'Tier 1 · Octahedral Impostors (8×8): ON';
+        impBtn.addEventListener('click', () => {
+          impOn = !impOn;
+          const info = this.callbacks.onToggleOctaImpostors?.(impOn) ?? '';
+          impBtn.textContent = `Tier 1 · Octahedral Impostors (8×8): ${impOn ? 'ON' : 'OFF'}`;
+          impBtn.classList.toggle('is-active', impOn);
+          this.flashStatus(info || `Octahedral impostors ${impOn ? 'enabled' : 'disabled'}.`);
+        });
+        p4Actions.append(impBtn);
+      }
+
+      if (this.callbacks.onToggleCrossedCards) {
+        let crossOn = true;
+        const crossBtn = document.createElement('button');
+        crossBtn.type = 'button';
+        crossBtn.className = 'debug-btn is-active';
+        crossBtn.textContent = 'Tier 2 · Crossed-Card Shrubs: ON';
+        crossBtn.addEventListener('click', () => {
+          crossOn = !crossOn;
+          const info = this.callbacks.onToggleCrossedCards?.(crossOn) ?? '';
+          crossBtn.textContent = `Tier 2 · Crossed-Card Shrubs: ${crossOn ? 'ON' : 'OFF'}`;
+          crossBtn.classList.toggle('is-active', crossOn);
+          this.flashStatus(info || `Crossed-card shrubs ${crossOn ? 'enabled' : 'disabled'}.`);
+        });
+        p4Actions.append(crossBtn);
+      }
+
+      if (this.callbacks.onToggleClassicBillboards) {
+        let classicOn = true;
+        const classicBtn = document.createElement('button');
+        classicBtn.type = 'button';
+        classicBtn.className = 'debug-btn is-active';
+        classicBtn.textContent = 'Tier 3 · Classic Billboards & Halos: ON';
+        classicBtn.addEventListener('click', () => {
+          classicOn = !classicOn;
+          const info = this.callbacks.onToggleClassicBillboards?.(classicOn) ?? '';
+          classicBtn.textContent = `Tier 3 · Classic Billboards & Halos: ${classicOn ? 'ON' : 'OFF'}`;
+          classicBtn.classList.toggle('is-active', classicOn);
+          this.flashStatus(info || `Classic billboards ${classicOn ? 'enabled' : 'disabled'}.`);
+        });
+        p4Actions.append(classicBtn);
+      }
+
+      if (this.callbacks.onToggleBVHDebug) {
+        let bvhOn = false;
+        const bvhBtn = document.createElement('button');
+        bvhBtn.type = 'button';
+        bvhBtn.className = 'debug-btn';
+        bvhBtn.textContent = 'Spatial BVH Wireframe: OFF';
+        bvhBtn.addEventListener('click', () => {
+          bvhOn = !bvhOn;
+          bvhBtn.textContent = `Spatial BVH Wireframe: ${bvhOn ? 'ON' : 'OFF'}`;
+          bvhBtn.classList.toggle('is-active', bvhOn);
+          this.callbacks.onToggleBVHDebug?.(bvhOn);
+          this.flashStatus(`Spatial BVH wireframe ${bvhOn ? 'visible' : 'hidden'}.`);
+        });
+        p4Actions.append(bvhBtn);
+      }
+
+      if (this.callbacks.onToggleAutoDRS) {
+        let drsOn = true;
+        const drsBtn = document.createElement('button');
+        drsBtn.type = 'button';
+        drsBtn.className = 'debug-btn is-active';
+        drsBtn.textContent = 'Auto Dynamic Res: ON';
+        drsBtn.addEventListener('click', () => {
+          drsOn = !drsOn;
+          const info = this.callbacks.onToggleAutoDRS?.(drsOn) ?? '';
+          drsBtn.textContent = `Auto Dynamic Res: ${drsOn ? 'ON' : 'OFF'}`;
+          drsBtn.classList.toggle('is-active', drsOn);
+          this.flashStatus(info || `Auto DRS ${drsOn ? 'enabled' : 'disabled (100%)'}.`);
+        });
+        p4Actions.append(drsBtn);
+      }
+
+      if (this.callbacks.onToggleSunFlare) {
+        let flareOn = true;
+        const flareBtn = document.createElement('button');
+        flareBtn.type = 'button';
+        flareBtn.className = 'debug-btn is-active';
+        flareBtn.textContent = 'Anamorphic Sun Flare: ON';
+        flareBtn.addEventListener('click', () => {
+          flareOn = !flareOn;
+          const info = this.callbacks.onToggleSunFlare?.(flareOn) ?? '';
+          flareBtn.textContent = `Anamorphic Sun Flare: ${flareOn ? 'ON' : 'OFF'}`;
+          flareBtn.classList.toggle('is-active', flareOn);
+          this.flashStatus(info || `Anamorphic sun flare ${flareOn ? 'enabled' : 'disabled'}.`);
+        });
+        p4Actions.append(flareBtn);
+      }
+
+      if (this.callbacks.onToggleLowSpecShadows) {
+        let fastShadows = false;
+        const shBtn = document.createElement('button');
+        shBtn.type = 'button';
+        shBtn.className = 'debug-btn';
+        shBtn.textContent = 'Shadow Mode: 3-CSM Full';
+        shBtn.addEventListener('click', () => {
+          fastShadows = !fastShadows;
+          const info = this.callbacks.onToggleLowSpecShadows?.(fastShadows) ?? '';
+          shBtn.textContent = `Shadow Mode: ${fastShadows ? '1-CSM Fast' : '3-CSM Full'}`;
+          shBtn.classList.toggle('is-active', fastShadows);
+          this.flashStatus(info || `Shadows switched to ${fastShadows ? '1-CSM Fast' : '3-CSM Full'}.`);
+        });
+        p4Actions.append(shBtn);
+      }
+
+      if (this.callbacks.getJobSystemStatus) {
+        const jsBtn = document.createElement('button');
+        jsBtn.type = 'button';
+        jsBtn.className = 'debug-btn';
+        jsBtn.textContent = 'Inspect Worker Job System';
+        jsBtn.addEventListener('click', () => {
+          const msg = this.callbacks.getJobSystemStatus?.() ?? '';
+          this.flashStatus(msg);
+        });
+        p4Actions.append(jsBtn);
+      }
+
+      body.append(p4Actions);
+    }
+
     body.append(actions, benchOut);
 
     this.statusNote = document.createElement('div');

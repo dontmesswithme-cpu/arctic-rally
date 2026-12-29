@@ -8,10 +8,11 @@ export interface SplineSample {
   z: number;
   tx: number; // unit tangent x
   tz: number; // unit tangent z
-  s: number; // normalized progress 0..1 along primary route
+  s: number; // normalized progress 0..1 along closed circuit loop
   width: number;
   surfaceId: SurfaceId;
   branchId: number; // 0 = main, 1..5 = split branches
+  bankRad: number; // subtle signed inward corner camber (radians)
 }
 
 export interface TrackQueryResult {
@@ -37,86 +38,121 @@ export interface BranchDefinition {
 
 const CELL_SIZE = 16;
 
+function wrapS(s: number): number {
+  const m = s % 1;
+  return m < 0 ? m + 1 : m;
+}
+
 /**
- * Deterministic 5.0 km multi-route alpine descent spline graph centered around (0, 0, 0).
- * Spans X in [-2100, +2100], Z in [-650, +650], Y from +325 m (Summit) to -325 m (Town Finish).
+ * Deterministic Closed-Loop Alpine Rally Circuit (~4.7 km per lap).
+ * Centered around (0, 0) spanning X in [-865, +760] (1,625 m) x Z in [-505, +490] (995 m),
+ * with natural rolling elevation Y in [-32 m, +50 m] (dead-flat 0% Frozen Lake basin,
+ * realistic 2%-10% grades, 147 m minimum non-adjacent track clearance, and subtle corner banking).
  */
 export class StageSplines {
   readonly mainCurve: THREE.CatmullRomCurve3;
   readonly branches: BranchDefinition[] = [];
   readonly totalLengthM: number;
+  readonly isClosed = true;
   readonly samples: SplineSample[] = [];
+  private readonly segments: Array<{ a: number; b: number }> = [];
   private readonly spatialGrid = new Map<string, number[]>();
 
   constructor() {
-    // Primary centerline sweeping across a 5.0 km mountain descent (+325 m -> -325 m)
+    // 20-station clockwise closed alpine circuit (Start/Finish on NW Glacier Summit ridge)
     const mainPts: THREE.Vector3[] = [
-      // Sector 1: Glacier Summit & Knife-Edge Ridge (0.0 - 1.0 km, +325 -> +155)
-      new THREE.Vector3(-2050, 325, -120),
-      new THREE.Vector3(-1860, 290, -210),
-      new THREE.Vector3(-1640, 250, -60),
-      new THREE.Vector3(-1420, 205, 110),
-      new THREE.Vector3(-1210, 162, 10),
-      // Sector 2: Alpine Pine Forest & Switchbacks (1.0 - 2.1 km, +155 -> -85)
-      new THREE.Vector3(-990, 115, -240),
-      new THREE.Vector3(-790, 62, 180),
-      new THREE.Vector3(-580, 8, -220),
-      new THREE.Vector3(-390, -40, 130),
-      new THREE.Vector3(-210, -82, 40),
-      // Sector 3: Blasted Rock Tunnels & Avalanche Sheds (2.1 - 3.0 km, -85 -> -215)
-      new THREE.Vector3(20, -112, -30),
-      new THREE.Vector3(260, -145, -70),
-      new THREE.Vector3(490, -180, -20),
-      new THREE.Vector3(690, -212, 30),
-      // Sector 4: Frozen Lake Crossing (3.0 - 3.9 km, -215 -> -235 — wide & flat ice basin)
-      new THREE.Vector3(900, -230, 80),
-      new THREE.Vector3(1130, -235, 110),
-      new THREE.Vector3(1360, -235, -30),
-      new THREE.Vector3(1560, -235, -90),
-      // Sector 5: Snowbound Alpine Industrial Town & Finish (3.9 - 5.0 km, -235 -> -325)
-      new THREE.Vector3(1740, -255, -20),
-      new THREE.Vector3(1870, -278, 170),
-      new THREE.Vector3(2000, -300, 60),
-      new THREE.Vector3(2120, -315, -110),
-      new THREE.Vector3(2220, -325, -40),
+      // Sector 1 (0.00 - 0.20): Glacier Summit & Ridge Sweepers
+      new THREE.Vector3(-780, 46, -340), // 0 Start/Finish straight heading ENE
+      new THREE.Vector3(-560, 50, -455), // 1 Fast climbing crest left
+      new THREE.Vector3(-300, 44, -490), // 2 Ridge sweeper
+      new THREE.Vector3(-70, 34, -390), // 3 Flowing right into pines
+      // Sector 2 (0.20 - 0.42): Alpine Pine Forest S-Curves & Wide Hairpin
+      new THREE.Vector3(165, 24, -490), // 4 Forest left
+      new THREE.Vector3(425, 14, -505), // 5 Fast pine straight
+      new THREE.Vector3(665, 4, -380), // 6 Sweeping right entry
+      new THREE.Vector3(760, -4, -180), // 7 Outer hairpin arc
+      new THREE.Vector3(565, -12, -65), // 8 Hairpin exit curving west
+      new THREE.Vector3(700, -20, 105), // 9 Technical chicane into rock canyon
+      // Sector 3 (0.42 - 0.60): Blasted Rock Tunnels & Avalanche Sheds
+      new THREE.Vector3(685, -28, 295), // 10 Tunnel entry
+      new THREE.Vector3(500, -32, 430), // 11 Tunnel bore gentle right
+      new THREE.Vector3(280, -32, 475), // 12 Shed exit toward lake
+      // Sector 4 (0.60 - 0.78): Frozen Lake Wide Ice Basin (dead flat 0% grade)
+      new THREE.Vector3(30, -32, 490), // 13 Lake entry wide arc
+      new THREE.Vector3(-240, -32, 460), // 14 Mid-lake flat drift curve
+      new THREE.Vector3(-495, -32, 365), // 15 Lake far-shore exit
+      // Sector 5 (0.78 - 1.00): Snowbound Alpine Town & Climbing Return to Start/Finish
+      new THREE.Vector3(-695, -20, 220), // 16 Town entry climb
+      new THREE.Vector3(-835, -4, 75), // 17 Village wide right
+      new THREE.Vector3(-740, 12, -85), // 18 Mid-town sweep
+      new THREE.Vector3(-865, 30, -220), // 19 Final sweeping left onto Start/Finish
     ];
 
-    this.mainCurve = new THREE.CatmullRomCurve3(mainPts, false, 'centripetal', 0.45);
+    this.mainCurve = new THREE.CatmullRomCurve3(mainPts, true, 'centripetal', 0.45);
     this.totalLengthM = this.mainCurve.getLength();
 
-    // Sample main centerline densely for fast spatial queries & carving
-    const mainSteps = 460;
-    for (let i = 0; i <= mainSteps; i++) {
+    // Sample main closed loop densely (~5.1 m spacing)
+    const mainSteps = 920;
+    const tangents: Array<{ tx: number; tz: number }> = [];
+    for (let i = 0; i < mainSteps; i++) {
       const s = i / mainSteps;
-      const p = this.mainCurve.getPointAt(s);
       const t = this.mainCurve.getTangentAt(s);
       const lenXZ = Math.max(0.001, Math.hypot(t.x, t.z));
+      tangents.push({ tx: t.x / lenXZ, tz: t.z / lenXZ });
+    }
+
+    for (let i = 0; i < mainSteps; i++) {
+      const s = i / mainSteps;
+      const p = this.mainCurve.getPointAt(s);
+      const { tx, tz } = tangents[i];
       const sector = this.getSectorAtS(s);
+
+      // Compute smooth signed corner curvature for subtle inward road banking (max ~4.0 deg)
+      const prevT = tangents[(i - 4 + mainSteps) % mainSteps];
+      const nextT = tangents[(i + 4) % mainSteps];
+      const crossY = prevT.tx * nextT.tz - prevT.tz * nextT.tx;
+      const bankRad = THREE.MathUtils.clamp(crossY * 0.24, -0.07, 0.07);
+
       const width =
         sector.id === SectorId.FrozenLake
-          ? 24
+          ? 12.0
           : sector.id === SectorId.RockTunnels
-            ? 10.5
+            ? 5.6
             : sector.id === SectorId.AlpineTown
-              ? 12.0
-              : 13.5;
+              ? 6.4
+              : 7.0;
 
       const idx = this.samples.length;
       this.samples.push({
         x: p.x,
         y: p.y,
         z: p.z,
-        tx: t.x / lenXZ,
-        tz: t.z / lenXZ,
+        tx,
+        tz,
         s,
         width,
         surfaceId: SECTOR_DEFAULT_SURFACE[sector.id],
         branchId: 0,
+        bankRad,
       });
-      this.insertCell(p.x, p.z, idx);
+
+      if (i > 0) {
+        const segIdx = this.segments.length;
+        this.segments.push({ a: idx - 1, b: idx });
+        const pa = this.samples[idx - 1];
+        this.insertCell((pa.x + p.x) * 0.5, (pa.z + p.z) * 0.5, segIdx);
+      }
     }
 
-    // Build 5 signature multi-route branch splits diverging & rejoining cleanly
+    // Close the loop seamlessly between final sample (mainSteps - 1) and sample 0
+    const lastIdx = mainSteps - 1;
+    const closeSegIdx = this.segments.length;
+    this.segments.push({ a: lastIdx, b: 0 });
+    const pLast = this.samples[lastIdx];
+    const pFirst = this.samples[0];
+    this.insertCell((pLast.x + pFirst.x) * 0.5, (pLast.z + pFirst.z) * 0.5, closeSegIdx);
+
+    // 5 signature multi-route branch splits kept comfortably inside the 147 m inter-segment clearance
     const makeBranch = (
       id: number,
       name: string,
@@ -134,8 +170,8 @@ export class StageSplines {
       for (let i = 0; i <= steps; i++) {
         const u = i / steps;
         const s = THREE.MathUtils.lerp(startS, endS, u);
-        const p = this.mainCurve.getPointAt(s);
-        const t = this.mainCurve.getTangentAt(s);
+        const p = this.mainCurve.getPointAt(wrapS(s));
+        const t = this.mainCurve.getTangentAt(wrapS(s));
         const lenXZ = Math.max(0.001, Math.hypot(t.x, t.z));
         const nx = -t.z / lenXZ;
         const nz = t.x / lenXZ;
@@ -151,7 +187,8 @@ export class StageSplines {
       const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.4);
       this.branches.push({ id, name, sectorId, startS, endS, halfWidth, surfaceId, curve });
 
-      const bSteps = 75;
+      const bSteps = 120;
+      let prevIdx = -1;
       for (let i = 0; i <= bSteps; i++) {
         const u = i / bSteps;
         const p = curve.getPointAt(u);
@@ -169,24 +206,31 @@ export class StageSplines {
           width: halfWidth,
           surfaceId,
           branchId: id,
+          bankRad: 0,
         });
-        this.insertCell(p.x, p.z, idx);
+        if (prevIdx >= 0) {
+          const segIdx = this.segments.length;
+          this.segments.push({ a: prevIdx, b: idx });
+          const pa = this.samples[prevIdx];
+          this.insertCell((pa.x + p.x) * 0.5, (pa.z + p.z) * 0.5, segIdx);
+        }
+        prevIdx = idx;
       }
     };
 
-    // Sector 1: Glare-ice high cliff shelf (main = deep powder basin)
-    makeBranch(1, 'Glacier High Ice Shelf', SectorId.GlacierSummit, 0.05, 0.17, 1, 68, 12, 8.5, SURFACE_IDS.GLARE_ICE);
-    // Sector 2: Logging shortcut through pines
-    makeBranch(2, 'Logging Shortcut', SectorId.PineForest, 0.25, 0.37, -1, 78, 4, 8.5, SURFACE_IDS.DEEP_POWDER);
-    // Sector 3: Tighter unlit service rock tunnel bore
-    makeBranch(3, 'Service Tunnel Bore', SectorId.RockTunnels, 0.44, 0.56, 1, 44, 0, 7.5, SURFACE_IDS.GLARE_ICE);
-    // Sector 4: Safer packed-snow shoreline arc (main = wide frozen lake ice center line)
-    makeBranch(4, 'Shoreline Snow Arc', SectorId.FrozenLake, 0.62, 0.75, -1, 86, 2.5, 13.0, SURFACE_IDS.PACKED_SNOW);
-    // Sector 5: Elevated industrial scaffolding bypass
-    makeBranch(5, 'Scaffolding Bypass', SectorId.AlpineTown, 0.82, 0.94, 1, 56, 6.0, 9.0, SURFACE_IDS.WET_TARMAC);
+    // Sector 1: Outer glare-ice ridge shelf
+    makeBranch(1, 'Glacier High Ice Shelf', SectorId.GlacierSummit, 0.05, 0.16, -1, 52, 5, 5.6, SURFACE_IDS.GLARE_ICE);
+    // Sector 2: Logging shortcut through pines (inside bend)
+    makeBranch(2, 'Logging Shortcut', SectorId.PineForest, 0.23, 0.34, 1, 54, 2, 5.5, SURFACE_IDS.DEEP_POWDER);
+    // Sector 3: Tighter service rock tunnel bore
+    makeBranch(3, 'Service Tunnel Bore', SectorId.RockTunnels, 0.44, 0.56, -1, 42, 0, 5.0, SURFACE_IDS.GLARE_ICE);
+    // Sector 4: Outer packed-snow shoreline arc across frozen lake
+    makeBranch(4, 'Shoreline Snow Arc', SectorId.FrozenLake, 0.62, 0.75, 1, 58, 1.5, 7.5, SURFACE_IDS.PACKED_SNOW);
+    // Sector 5: Elevated industrial bypass
+    makeBranch(5, 'Scaffolding Bypass', SectorId.AlpineTown, 0.81, 0.91, -1, 46, 4.0, 5.8, SURFACE_IDS.WET_TARMAC);
   }
 
-  private insertCell(x: number, z: number, idx: number): void {
+  private insertCell(x: number, z: number, segIdx: number): void {
     const cx = Math.floor(x / CELL_SIZE);
     const cz = Math.floor(z / CELL_SIZE);
     for (let dx = -3; dx <= 3; dx++) {
@@ -197,13 +241,13 @@ export class StageSplines {
           list = [];
           this.spatialGrid.set(key, list);
         }
-        list.push(idx);
+        list.push(segIdx);
       }
     }
   }
 
   getSectorAtS(s: number): SectorDefinition {
-    const cs = THREE.MathUtils.clamp(s, 0, 1);
+    const cs = wrapS(s);
     for (const sec of STAGE_SECTORS) {
       if (cs >= sec.startS && cs <= sec.endS) return sec;
     }
@@ -211,79 +255,108 @@ export class StageSplines {
   }
 
   getPointAtS(s: number, out = new THREE.Vector3()): THREE.Vector3 {
-    return this.mainCurve.getPointAt(THREE.MathUtils.clamp(s, 0, 1), out);
+    return this.mainCurve.getPointAt(wrapS(s), out);
   }
 
   getYawAtS(s: number): number {
-    const t = this.mainCurve.getTangentAt(THREE.MathUtils.clamp(s, 0, 1));
+    const t = this.mainCurve.getTangentAt(wrapS(s));
     return Math.atan2(t.x, t.z);
   }
 
-  /** Fast spatial query finding nearest main or split-route spline sample. */
+  /**
+   * Smooth segment-projected spatial query with gentle inward corner banking (camber)
+   * and seamless s=0.999 -> s=0.000 wrap interpolation across Start/Finish.
+   */
   query(x: number, z: number): TrackQueryResult {
     const cx = Math.floor(x / CELL_SIZE);
     const cz = Math.floor(z / CELL_SIZE);
     const bucket = this.spatialGrid.get(`${cx},${cz}`);
 
     let bestDistSq = Infinity;
-    let bestIdx = -1;
+    let bestSegIdx = -1;
+    let bestT = 0;
+
+    const evalSeg = (segIdx: number): void => {
+      const seg = this.segments[segIdx];
+      const a = this.samples[seg.a];
+      const b = this.samples[seg.b];
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      const lenSq = abx * abx + abz * abz;
+      const t = lenSq > 1e-6 ? THREE.MathUtils.clamp(((x - a.x) * abx + (z - a.z) * abz) / lenSq, 0, 1) : 0;
+      const dx = x - (a.x + abx * t);
+      const dz = z - (a.z + abz * t);
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestSegIdx = segIdx;
+        bestT = t;
+      }
+    };
 
     if (bucket) {
       for (let i = 0; i < bucket.length; i++) {
-        const s = this.samples[bucket[i]];
-        const dx = x - s.x;
-        const dz = z - s.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
-          bestIdx = bucket[i];
-        }
+        evalSeg(bucket[i]);
       }
     }
 
-    if (bestIdx < 0) {
-      // Smooth fallback outside 16m fast hash halo (prevents vertical cliff tears at chunk boundaries)
-      for (let i = 0; i < this.samples.length; i += 4) {
-        const s = this.samples[i];
-        const dx = x - s.x;
-        const dz = z - s.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
-          bestIdx = i;
-        }
+    if (bestSegIdx < 0) {
+      for (let i = 0; i < this.segments.length; i += 2) {
+        evalSeg(i);
       }
     }
 
-    if (bestIdx < 0) {
+    if (bestSegIdx < 0) {
       return {
         distance: 999,
         roadY: this.estimateMacroHeight(x, z),
-        halfWidth: 12,
-        s: THREE.MathUtils.clamp((x + 2050) / 4270, 0, 1),
+        halfWidth: 7.0,
+        s: 0,
         surfaceId: SURFACE_IDS.DEEP_POWDER,
         branchId: 0,
         isOutsideCurve: 0,
       };
     }
 
-    const best = this.samples[bestIdx];
+    const seg = this.segments[bestSegIdx];
+    const a = this.samples[seg.a];
+    const b = this.samples[seg.b];
+    const nearest = bestT < 0.5 ? a : b;
+    const dist = Math.sqrt(bestDistSq);
+
+    // Subtle inward corner banking (camber): keeps outside slightly higher than inside on curves
+    const px = a.x + (b.x - a.x) * bestT;
+    const pz = a.z + (b.z - a.z) * bestT;
+    const nx = -a.tz;
+    const nz = a.tx;
+    const signedLat = (x - px) * nx + (z - pz) * nz;
+    const bankAngle = a.bankRad + (b.bankRad - a.bankRad) * bestT;
+    const hw = a.width + (b.width - a.width) * bestT;
+    const clampedLat = THREE.MathUtils.clamp(signedLat, -hw * 1.15, hw * 1.15);
+    const bankOffsetY = clampedLat * Math.sin(bankAngle);
+
+    // Wrap-safe interpolation of progress s across the Start/Finish seam (e.g. 0.998 -> 0.000)
+    let ds = b.s - a.s;
+    if (ds < -0.5) ds += 1.0;
+    else if (ds > 0.5) ds -= 1.0;
+    const sInterp = wrapS(a.s + ds * bestT);
+
     return {
-      distance: Math.sqrt(bestDistSq),
-      roadY: best.y,
-      halfWidth: best.width,
-      s: best.s,
-      surfaceId: best.surfaceId,
-      branchId: best.branchId,
-      isOutsideCurve: 0,
+      distance: dist,
+      roadY: a.y + (b.y - a.y) * bestT + bankOffsetY,
+      halfWidth: hw,
+      s: sInterp,
+      surfaceId: nearest.surfaceId,
+      branchId: nearest.branchId,
+      isOutsideCurve: THREE.MathUtils.clamp(Math.sign(bankAngle) * (signedLat / Math.max(1, hw)), 0, 1),
     };
   }
 
   estimateMacroHeight(x: number, z: number): number {
-    const t = THREE.MathUtils.clamp((x + 2050) / 4270, 0, 1);
-    const lakeFlatten = Math.exp(-Math.pow((x - 1220) / 360, 2));
-    const base = THREE.MathUtils.lerp(325, -325, Math.pow(t, 0.96));
-    const valley = Math.abs(z) * 0.14 * (1 - lakeFlatten * 0.9);
-    return base + valley;
+    // Bowl-shaped alpine valley: low frozen lake to the south (+Z), higher ridge to the north (-Z)
+    const ridgeY = THREE.MathUtils.clamp((-z + 200) / 700, 0, 1) * 78 - 32;
+    const radial = Math.hypot(x, z);
+    const rimRise = Math.max(0, radial - 780) * 0.08;
+    return ridgeY + rimRise;
   }
 }

@@ -14,6 +14,8 @@ const BP_NON_MOVING = 0;
 const BP_MOVING = 1;
 const NUM_BP_LAYERS = 2;
 
+export type ImpactMaterial = 'concrete' | 'wood' | 'metal' | 'rock' | 'snow';
+
 export interface RigidBodyHandle {
   bodyId: JoltNS.BodyID;
   body: JoltNS.Body;
@@ -82,6 +84,7 @@ export class JoltManager {
   readonly bpLayerInterface: JoltNS.BroadPhaseLayerInterface;
   readonly objectVsBpFilter: JoltNS.ObjectVsBroadPhaseLayerFilter;
   readonly objectLayerPairFilter: JoltNS.ObjectLayerPairFilter;
+  readonly bodyMaterials = new Map<number, ImpactMaterial>();
 
   private readonly settings: JoltNS.JoltSettings;
   private disposed = false;
@@ -169,6 +172,10 @@ export class JoltManager {
     return this.physicsSystem.GetNumActiveBodies(this.Jolt.EBodyType_RigidBody);
   }
 
+  getBodyMaterial(bodyIdKey: number): ImpactMaterial {
+    return this.bodyMaterials.get(bodyIdKey) ?? 'snow';
+  }
+
   createStaticBox(
     halfExtents: { x: number; y: number; z: number },
     position: { x: number; y: number; z: number },
@@ -176,6 +183,7 @@ export class JoltManager {
     restitution = 0.0,
     layer = LAYER_NON_MOVING,
     rotation?: { x: number; y: number; z: number; w: number },
+    material: ImpactMaterial = 'concrete',
   ): RigidBodyHandle {
     const { Jolt, bodyInterface } = this;
     const he = new Jolt.Vec3(halfExtents.x, halfExtents.y, halfExtents.z);
@@ -201,6 +209,7 @@ export class JoltManager {
     const body = bodyInterface.CreateBody(bcs);
     const bodyId = body.GetID();
     bodyInterface.AddBody(bodyId, Jolt.EActivation_DontActivate);
+    this.bodyMaterials.set(bodyId.GetIndexAndSequenceNumber(), material);
 
     Jolt.destroy(bcs);
     Jolt.destroy(pos);
@@ -219,6 +228,7 @@ export class JoltManager {
     friction = 0.65,
     restitution = 0.12,
     layer = LAYER_MOVING,
+    material: ImpactMaterial = 'metal',
   ): RigidBodyHandle {
     const { Jolt, bodyInterface } = this;
     const he = new Jolt.Vec3(halfExtents.x, halfExtents.y, halfExtents.z);
@@ -244,6 +254,7 @@ export class JoltManager {
     const body = bodyInterface.CreateBody(bcs);
     const bodyId = body.GetID();
     bodyInterface.AddBody(bodyId, Jolt.EActivation_Activate);
+    this.bodyMaterials.set(bodyId.GetIndexAndSequenceNumber(), material);
 
     Jolt.destroy(bcs);
     Jolt.destroy(pos);

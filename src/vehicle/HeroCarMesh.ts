@@ -3,7 +3,8 @@ import * as THREE from 'three';
 export interface HeroCarRig {
   root: THREE.Group;
   chassisBody: THREE.Group;
-  wheels: [THREE.Group, THREE.Group, THREE.Group, THREE.Group]; // FL, FR, RL, RR
+  wheels: [THREE.Group, THREE.Group, THREE.Group, THREE.Group]; // FL, FR, RL, RR knuckle/caliper pivots
+  wheelSpins?: [THREE.Group, THREE.Group, THREE.Group, THREE.Group]; // FL, FR, RL, RR spinning hub (tire/rim/rotor)
   brakeRotors: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial, THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
   exhaustTips: [THREE.Object3D, THREE.Object3D];
   headlightSockets: [THREE.Object3D, THREE.Object3D];
@@ -451,3 +452,189 @@ export function buildHeroCarMesh(): HeroCarRig {
     },
   };
 }
+
+function ensureSocket(parent: THREE.Object3D, name: string, fallbackPos: [number, number, number]): THREE.Object3D {
+  const existing = parent.getObjectByName(name);
+  if (existing) return existing;
+  const sock = new THREE.Object3D();
+  sock.name = name;
+  sock.position.set(fallbackPos[0], fallbackPos[1], fallbackPos[2]);
+  parent.add(sock);
+  return sock;
+}
+
+/**
+ * Adapts a loaded Blender `rally_car.glb` scene into the exact HeroCarRig contract
+ * used by RallyCar, VolumetricHeadlights, PlasmaExhaust, and ParticleSystem.
+ * Preserves baked PBR/ORM/Normal/Clearcoat maps, clones per-wheel Brake_Rotor materials
+ * so each wheel glows independently under heat, and tracks all GPU resources for disposal.
+ */
+export function buildHeroCarRigFromGLB(gltfScene: THREE.Group, maxAnisotropy = 8): HeroCarRig {
+  const root = new THREE.Group();
+  root.name = 'RallyCar_Root';
+
+  const chassisNode = gltfScene.getObjectByName('Chassis_Body');
+  const chassisBody = new THREE.Group();
+  chassisBody.name = 'Chassis_Body';
+  root.add(chassisBody);
+
+  if (chassisNode) {
+    // Reparent children so chassisBody origin stays exact at (0,0,0) matching Jolt hull
+    chassisNode.updateMatrix();
+    chassisBody.add(chassisNode);
+  } else {
+    chassisBody.add(gltfScene);
+  }
+
+  // Extract & reparent the 4 wheel pivots directly under RallyCar_Root so Jolt drives them in world space
+  const wheelNames = ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'] as const;
+  const wheels: THREE.Group[] = [];
+  const wheelSpins: THREE.Group[] = [];
+  const brakeRotors: THREE.MeshStandardMaterial[] = [];
+  const clonedDisposables: Array<{ dispose(): void }> = [];
+
+  for (let i = 0; i < 4; i++) {
+    const srcWheel = gltfScene.getObjectByName(wheelNames[i]) ?? chassisBody.getObjectByName(wheelNames[i]);
+    const wg = new THREE.Group(); // Steering knuckle & suspension pivot (does NOT spin)
+    wg.name = wheelNames[i];
+    const spinGroup = new THREE.Group(); // Tire, rim & brake rotor (spins cleanly around local X)
+    spinGroup.name = `${wheelNames[i]}_Spin`;
+    wg.add(spinGroup);
+
+    if (srcWheel) {
+      const children = [...srcWheel.children];
+      for (const ch of children) {
+        if (ch.name.toLowerCase().includes('caliper')) {
+          wg.add(ch); // Caliper stays fixed on steering knuckle!
+        } else {
+          spinGroup.add(ch); // Rim, Tire, and Rotor spin around hub center
+        }
+      }
+      srcWheel.removeFromParent();
+    }
+    root.add(wg);
+    wheels.push(wg);
+    wheelSpins.push(spinGroup);
+
+    // Clone this wheel's Brake_Rotor material so temperature glow is independent per corner
+    let rotorMat: THREE.MeshStandardMaterial | null = null;
+    wg.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      if (mat instanceof THREE.MeshStandardMaterial && mat.name.includes('Brake_Rotor')) {
+        if (!rotorMat) {
+          rotorMat = mat.clone();
+          rotorMat.name = `Brake_Rotor_${i}`;
+          rotorMat.emissive.setHex(0xff3b00);
+          rotorMat.emissiveIntensity = 0.0;
+          clonedDisposables.push(rotorMat);
+        }
+        obj.material = rotorMat;
+      }
+    });
+
+    if (!rotorMat) {
+      rotorMat = new THREE.MeshStandardMaterial({
+        name: `Brake_Rotor_Fallback_${i}`,
+        color: 0x52525b,
+        emissive: 0xff3b00,
+        emissiveIntensity: 0.0,
+        roughness: 0.35,
+        metalness: 0.85,
+      });
+      clonedDisposables.push(rotorMat);
+    }
+    brakeRotors.push(rotorMat);
+  }
+
+  // Locate lighting & exhaust sockets (matching Blender export contract verbatim)
+  const exSockL = ensureSocket(chassisBody, 'Exhaust_Tip_L', [0.32, -0.18, -2.33]);
+  const exSockR = ensureSocket(chassisBody, 'Exhaust_Tip_R', [-0.32, -0.18, -2.33]);
+  const hlSockL = ensureSocket(chassisBody, 'Headlight_Socket_L', [0.62, 0.14, 2.2]);
+  const hlSockR = ensureSocket(chassisBody, 'Headlight_Socket_R', [-0.62, 0.14, 2.2]);
+  const roofPodSockets: THREE.Object3D[] = [
+    ensureSocket(chassisBody, 'RoofPod_Socket_0', [-0.36, 0.87, 0.7]),
+    ensureSocket(chassisBody, 'RoofPod_Socket_1', [-0.12, 0.87, 0.7]),
+    ensureSocket(chassisBody, 'RoofPod_Socket_2', [0.12, 0.87, 0.7]),
+    ensureSocket(chassisBody, 'RoofPod_Socket_3', [0.36, 0.87, 0.7]),
+  ];
+
+  // Collect PBR material hooks, configure shadows & texture anisotropy
+  let taillightMat: THREE.MeshStandardMaterial | null = null;
+  const rubberSet = new Set<THREE.MeshStandardMaterial>();
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
+  const anisotropy = Math.max(1, maxAnisotropy);
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    geometries.add(obj.geometry);
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const isTransparentGlass = mats.some(
+      (m) => m instanceof THREE.MeshStandardMaterial && (m.transparent || m.name.includes('Glass')),
+    );
+    obj.castShadow = !isTransparentGlass;
+    obj.receiveShadow = true;
+
+    for (const m of mats) {
+      materials.add(m);
+      if (m instanceof THREE.MeshStandardMaterial) {
+        if (m.name.includes('Taillight') && !taillightMat) {
+          taillightMat = m;
+          taillightMat.emissive.setHex(0xff2200);
+          taillightMat.emissiveIntensity = 0.8;
+        }
+        if (m.name.includes('Headlight_Lens')) {
+          m.emissiveIntensity = Math.max(m.emissiveIntensity, 2.2);
+        }
+        if (m.name.includes('Matte_Rubber') || m.name.includes('Matte_Plastic')) {
+          rubberSet.add(m);
+        }
+        const texList = [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap, m.aoMap];
+        for (const t of texList) {
+          if (t) {
+            t.anisotropy = anisotropy;
+            textures.add(t);
+          }
+        }
+      }
+    }
+  });
+
+  if (!taillightMat) {
+    taillightMat = new THREE.MeshStandardMaterial({
+      name: 'Taillight_Fallback',
+      color: 0x991b1b,
+      emissive: 0xff2200,
+      emissiveIntensity: 0.8,
+    });
+    clonedDisposables.push(taillightMat);
+  }
+
+  return {
+    root,
+    chassisBody,
+    wheels: wheels as [THREE.Group, THREE.Group, THREE.Group, THREE.Group],
+    wheelSpins: wheelSpins as [THREE.Group, THREE.Group, THREE.Group, THREE.Group],
+    brakeRotors: brakeRotors as [
+      THREE.MeshStandardMaterial,
+      THREE.MeshStandardMaterial,
+      THREE.MeshStandardMaterial,
+      THREE.MeshStandardMaterial,
+    ],
+    exhaustTips: [exSockL, exSockR],
+    headlightSockets: [hlSockL, hlSockR],
+    roofPodSockets,
+    taillightMat,
+    rubberMaterials: Array.from(rubberSet),
+    boostGlowMeshes: [],
+    dispose: () => {
+      for (const g of geometries) g.dispose();
+      for (const m of materials) m.dispose();
+      for (const t of textures) t.dispose();
+      for (const d of clonedDisposables) d.dispose();
+    },
+  };
+}
+

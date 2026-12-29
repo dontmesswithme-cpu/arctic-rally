@@ -10,31 +10,31 @@ export interface SurfaceProperties {
   readonly colorHex: number;
 }
 
-/** Exact per-surface physics matrix from Phase 1 Spec §2.3. */
+/** Per-surface physics matrix calibrated for WRC 7mm tungsten-studded tires on 1,380 kg AWD chassis. */
 export const SURFACE_TABLE: readonly SurfaceProperties[] = [
   {
     id: SURFACE_IDS.PACKED_SNOW,
     name: 'PACKED SNOW',
-    longGrip: 0.78,
-    latGrip: 0.68,
-    rollingDrag: 1.15,
+    longGrip: 1.02,
+    latGrip: 0.96,
+    rollingDrag: 1.05,
     coolingMult: 1.1,
     colorHex: 0xdbe7f3,
   },
   {
     id: SURFACE_IDS.DEEP_POWDER,
     name: 'DEEP POWDER',
-    longGrip: 0.55,
-    latGrip: 0.5,
-    rollingDrag: 1.65,
+    longGrip: 0.72,
+    latGrip: 0.68,
+    rollingDrag: 1.45,
     coolingMult: 2.2,
     colorHex: 0xeef5fc,
   },
   {
     id: SURFACE_IDS.GLARE_ICE,
     name: 'GLARE ICE',
-    longGrip: 0.35,
-    latGrip: 0.28,
+    longGrip: 0.58,
+    latGrip: 0.52,
     rollingDrag: 0.85,
     coolingMult: 1.4,
     colorHex: 0x7cb9e8,
@@ -42,8 +42,8 @@ export const SURFACE_TABLE: readonly SurfaceProperties[] = [
   {
     id: SURFACE_IDS.WET_TARMAC,
     name: 'WET TARMAC',
-    longGrip: 1.05,
-    latGrip: 0.98,
+    longGrip: 1.24,
+    latGrip: 1.18,
     rollingDrag: 1.0,
     coolingMult: 0.9,
     colorHex: 0x3b4452,

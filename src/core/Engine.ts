@@ -30,6 +30,8 @@ export class Engine {
   private accumulator = 0;
   private tickCount = 0;
   private lastPhysicsMs = 0;
+  private hitstopTimerSec = 0;
+  private hitstopCooldownSec = 0;
 
   private readonly tickBound = (nowMs: number): void => this.loop(nowMs);
 
@@ -49,11 +51,26 @@ export class Engine {
     this.rafId = requestAnimationFrame(this.tickBound);
   }
 
+  /**
+   * Freezes physics & world time briefly on heavy solid impacts while keeping camera shake & VFX live.
+   * Built-in cooldown prevents stuttering during continuous wall scrapes.
+   */
+  triggerHitstop(durationSec: number): void {
+    if (this.paused || this.hitstopCooldownSec > 0) return;
+    const clamped = Math.min(0.095, Math.max(0.025, durationSec));
+    if (clamped > this.hitstopTimerSec) {
+      this.hitstopTimerSec = clamped;
+      this.hitstopCooldownSec = 0.55;
+    }
+  }
+
   setPaused(paused: boolean): void {
     this.paused = paused;
     if (!paused) {
       this.lastTimeMs = performance.now();
       this.accumulator = 0;
+    } else {
+      this.hitstopTimerSec = 0;
     }
   }
 
@@ -84,26 +101,34 @@ export class Engine {
     const clampedDtSec = rawDtSec > MAX_FRAME_DT ? MAX_FRAME_DT : rawDtSec;
 
     if (!this.paused) {
-      this.accumulator += clampedDtSec;
-      const physStart = performance.now();
-      let substeps = 0;
-      while (this.accumulator >= FIXED_DT && substeps < MAX_SUBSTEPS) {
-        if (this.callbacks.onFixedUpdate) {
-          this.callbacks.onFixedUpdate(FIXED_DT, this.tickCount);
-        }
-        this.jolt.step(FIXED_DT, 2);
-        if (this.callbacks.onAfterPhysicsStep) {
-          this.callbacks.onAfterPhysicsStep();
-        }
-        this.accumulator -= FIXED_DT;
-        this.tickCount++;
-        substeps++;
+      if (this.hitstopCooldownSec > 0) {
+        this.hitstopCooldownSec = Math.max(0, this.hitstopCooldownSec - clampedDtSec);
       }
-      if (substeps === MAX_SUBSTEPS) {
-        this.accumulator = 0;
+      if (this.hitstopTimerSec > 0) {
+        this.hitstopTimerSec = Math.max(0, this.hitstopTimerSec - clampedDtSec);
+        this.lastPhysicsMs = 0;
+      } else {
+        this.accumulator += clampedDtSec;
+        const physStart = performance.now();
+        let substeps = 0;
+        while (this.accumulator >= FIXED_DT && substeps < MAX_SUBSTEPS) {
+          if (this.callbacks.onFixedUpdate) {
+            this.callbacks.onFixedUpdate(FIXED_DT, this.tickCount);
+          }
+          this.jolt.step(FIXED_DT, 2);
+          if (this.callbacks.onAfterPhysicsStep) {
+            this.callbacks.onAfterPhysicsStep();
+          }
+          this.accumulator -= FIXED_DT;
+          this.tickCount++;
+          substeps++;
+        }
+        if (substeps === MAX_SUBSTEPS) {
+          this.accumulator = 0;
+        }
+        this.lastPhysicsMs = performance.now() - physStart;
+        ShaderUniformBus.uTime.value += clampedDtSec;
       }
-      this.lastPhysicsMs = performance.now() - physStart;
-      ShaderUniformBus.uTime.value += clampedDtSec;
     } else {
       this.lastPhysicsMs = 0;
     }

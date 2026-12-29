@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type JoltNS from 'jolt-physics/wasm';
-import { LAYER_VEHICLE, type JoltManager } from '@physics/JoltManager';
+import { LAYER_VEHICLE, type ImpactMaterial, type JoltManager } from '@physics/JoltManager';
 import { SURFACE_TABLE, type SurfaceGrid } from '@physics/SurfaceGrid';
 import { SURFACE_IDS, type SurfaceId } from '@world/SectorTypes';
 import type { InputSnapshot } from '@core/InputManager';
@@ -12,18 +12,35 @@ export interface CollisionImpactEvent {
   strength: number; // normalized 0..1
   isLanding: boolean;
   isWallScrape: boolean;
+  isSolidHit: boolean;
+  material: ImpactMaterial;
+  contactPoint: THREE.Vector3; // valid synchronously inside callback (zero GC)
+  contactNormal: THREE.Vector3; // outward normal pointing toward car
+  relativeSpeed: number; // m/s
+}
+
+interface QueuedContact {
+  px: number;
+  py: number;
+  pz: number;
+  nx: number;
+  ny: number;
+  nz: number;
+  relSpeed: number;
+  isPersisted: boolean;
+  material: ImpactMaterial;
 }
 
 const WHEEL_POSITIONS = [
-  { x: 0.82, y: -0.02, z: 1.31 }, // FL (+X is left when +Y up, +Z forward)
-  { x: -0.82, y: -0.02, z: 1.31 }, // FR
-  { x: 0.82, y: -0.02, z: -1.31 }, // RL
-  { x: -0.82, y: -0.02, z: -1.31 }, // RR
+  { x: 0.78, y: 0.36, z: 1.31 }, // FL (+X is left when +Y up, +Z forward; hardpoint at strut top)
+  { x: -0.78, y: 0.36, z: 1.31 }, // FR
+  { x: 0.78, y: 0.36, z: -1.31 }, // RL
+  { x: -0.78, y: 0.36, z: -1.31 }, // RR
 ] as const;
 
-const GEAR_RATIOS = [3.45, 2.28, 1.62, 1.21, 0.94, 0.76];
-const BASE_MAX_TORQUE = 460;
-const BASE_MAX_RPM = 7800;
+const GEAR_RATIOS = [3.65, 2.38, 1.68, 1.25, 0.96, 0.78];
+const BASE_MAX_TORQUE = 580; // Punchy Asphalt 8 arcade acceleration
+const BASE_MAX_RPM = 8200;
 
 // Pre-allocated math scratch objects for zero hot-loop allocations
 const tmpPos = new THREE.Vector3();
@@ -31,15 +48,13 @@ const tmpVel = new THREE.Vector3();
 const tmpFwd = new THREE.Vector3();
 const tmpRight = new THREE.Vector3();
 const tmpQuat = new THREE.Quaternion();
-const tmpMat = new THREE.Matrix4();
-const tmpWheelPos = new THREE.Vector3();
-const tmpWheelQuat = new THREE.Quaternion();
-const tmpScale = new THREE.Vector3(1, 1, 1);
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 /**
- * Heavyweight Jolt WASM Rally Car using WheeledVehicleController (Phase 1 Spec §2.2).
- * Right-handed +Y up, +Z forward, -Z rear.
+ * Heavyweight Jolt WASM Rally Car tuned with Asphalt 8: Airborne style arcade-drift handling:
+ * - High straight-line stability + ultra-snappy steering response
+ * - Tap brake (S) or handbrake (Space) while steering -> controllable speed-carrying drift
+ * - Auto counter-steer/yaw limiter prevents spinouts; boost or straightening snaps cleanly out
  */
 export class RallyCar implements VehicleInterface {
   readonly rig: HeroCarRig;
@@ -51,11 +66,37 @@ export class RallyCar implements VehicleInterface {
 
   private readonly stepListener: JoltNS.VehicleConstraintStepListener;
   private readonly tireCallbacks: JoltNS.WheeledVehicleControllerCallbacksJS;
+  private readonly contactListener: JoltNS.ContactListenerJS;
   private readonly collisionTester: JoltNS.VehicleCollisionTesterCastCylinder;
   private readonly joltWheelRight: JoltNS.Vec3;
   private readonly joltWheelUp: JoltNS.Vec3;
   private readonly dragForceVec: JoltNS.Vec3;
   private readonly assistTorqueVec: JoltNS.Vec3;
+  private readonly knockImpulseVec: JoltNS.Vec3;
+  private readonly knockPointVec: JoltNS.RVec3;
+  private readonly myBodyIdKey: number;
+  private readonly contactQueue: QueuedContact[] = Array.from({ length: 16 }, () => ({
+    px: 0, py: 0, pz: 0,
+    nx: 0, ny: 0, nz: 0,
+    relSpeed: 0,
+    isPersisted: false,
+    material: 'concrete' as ImpactMaterial,
+  }));
+  private contactQueueCount = 0;
+  private lastSolidImpactMs = 0;
+  private lastScrapeFxMs = 0;
+  private readonly evtContactPoint = new THREE.Vector3();
+  private readonly evtContactNormal = new THREE.Vector3();
+  private readonly evtPayload: CollisionImpactEvent = {
+    strength: 0,
+    isLanding: false,
+    isWallScrape: false,
+    isSolidHit: false,
+    material: 'concrete',
+    contactPoint: this.evtContactPoint,
+    contactNormal: this.evtContactNormal,
+    relativeSpeed: 0,
+  };
   private readonly wheelSurfaces: [SurfaceId, SurfaceId, SurfaceId, SurfaceId] = [0, 0, 0, 0];
   private readonly wheelTemps = [0, 0, 0, 0];
 
@@ -63,8 +104,21 @@ export class RallyCar implements VehicleInterface {
   private readonly currPos = new THREE.Vector3();
   private readonly prevQuat = new THREE.Quaternion();
   private readonly currQuat = new THREE.Quaternion();
+  private readonly prevSusLen = [0.38, 0.38, 0.38, 0.38];
+  private readonly currSusLen = [0.38, 0.38, 0.38, 0.38];
+  private readonly prevSteer = [0, 0, 0, 0];
+  private readonly currSteer = [0, 0, 0, 0];
+  private readonly prevSpin = [0, 0, 0, 0];
+  private readonly currSpin = [0, 0, 0, 0];
+  private readonly wheelSpinAccum = [0, 0, 0, 0];
+  private readonly tmpWheelLocal = new THREE.Vector3();
+  private readonly tmpSteerQuat = new THREE.Quaternion();
+  private readonly tmpSpinQuat = new THREE.Quaternion();
+  private readonly WHEEL_X_AXIS = new THREE.Vector3(1, 0, 0);
 
   private steeringAssistEnabled = true;
+  private isDrifting = false;
+  private driftDir = 0; // -1 = right, +1 = left
   private lastInput: InputSnapshot = {
     throttle: 0,
     brake: 0,
@@ -113,22 +167,33 @@ export class RallyCar implements VehicleInterface {
     scene: THREE.Scene,
     spawnPos: { x: number; y: number; z: number } = { x: 0, y: 1.5, z: 0 },
     spawnYaw = 0,
+    customRig?: HeroCarRig,
   ) {
     const { Jolt, physicsSystem, bodyInterface } = jolt;
     this.spawnPos.set(spawnPos.x, spawnPos.y, spawnPos.z);
     this.spawnYaw = spawnYaw;
 
-    this.rig = buildHeroCarMesh();
+    this.rig = customRig ?? buildHeroCarMesh();
     scene.add(this.rig.root);
 
-    // Build chassis shape: 4.35 (L) x 1.88 (W) x 1.28 (H) with lowered CoM offset (0, -0.32, +0.08)
-    const hullHalf = new Jolt.Vec3(0.94, 0.56, 2.175);
-    const hullBox = new Jolt.BoxShape(hullHalf, 0.08);
-    hullBox.AddRef();
+    // Build chassis shape: 4.30 (L) x 0.88 (H) x 1.88 (W) shifted +0.30 m Y so bottom sits at -0.19 m
+    // (matching the -0.215 m rocker panels so wheels tuck cleanly inside the fender arches)
+    const hullHalf = new Jolt.Vec3(0.94, 0.44, 2.15);
+    const hullBoxSettings = new Jolt.BoxShapeSettings(hullHalf, 0.05);
     Jolt.destroy(hullHalf);
 
-    const comOffset = new Jolt.Vec3(0.0, -0.32, 0.08);
-    const chassisShape = new Jolt.OffsetCenterOfMassShape(hullBox, comOffset);
+    const hullShift = new Jolt.Vec3(0.0, 0.30, 0.0);
+    const idQuat = Jolt.Quat.prototype.sIdentity();
+    const rtSettings = new Jolt.RotatedTranslatedShapeSettings(hullShift, idQuat, hullBoxSettings);
+    const rtResult = rtSettings.Create();
+    const shiftedHull = rtResult.Get();
+    shiftedHull.AddRef();
+    rtResult.Clear();
+    Jolt.destroy(rtSettings); // Owns RefConst to hullBoxSettings and frees it automatically (refCount 1 -> 0)
+    Jolt.destroy(hullShift);
+
+    const comOffset = new Jolt.Vec3(0.0, -0.35, 0.08);
+    const chassisShape = new Jolt.OffsetCenterOfMassShape(shiftedHull, comOffset);
     chassisShape.AddRef();
     Jolt.destroy(comOffset);
 
@@ -162,7 +227,7 @@ export class RallyCar implements VehicleInterface {
     // Track chassis allocations
     jolt.registry.trackBody(this.bodyId);
     jolt.registry.trackRefTarget(chassisShape, false);
-    jolt.registry.trackRefTarget(hullBox, false);
+    jolt.registry.trackRefTarget(shiftedHull, false);
 
     // Build VehicleConstraintSettings
     const vcSettings = new Jolt.VehicleConstraintSettings();
@@ -184,11 +249,11 @@ export class RallyCar implements VehicleInterface {
       ws.mRadius = 0.34;
       ws.mWidth = 0.24;
       ws.mSuspensionMinLength = 0.18;
-      ws.mSuspensionMaxLength = 0.53; // 0.35 m travel
-      ws.mSuspensionPreloadLength = 0.06;
+      ws.mSuspensionMaxLength = 0.48; // 0.30 m travel (resting ~0.41 m -> hub Y≈-0.05 m inside arch)
+      ws.mSuspensionPreloadLength = 0.0;
 
-      // Spring F 2.10 Hz / R 1.95 Hz, damping 0.58
-      ws.mSuspensionSpring.mFrequency = isFront ? 2.1 : 1.95;
+      // Spring F 1.75 Hz / R 1.65 Hz, damping 0.58 (calibrated for 1,380 kg WRC stance)
+      ws.mSuspensionSpring.mFrequency = isFront ? 1.75 : 1.65;
       ws.mSuspensionSpring.mDamping = 0.58;
 
       ws.mInertia = 0.9;
@@ -199,14 +264,15 @@ export class RallyCar implements VehicleInterface {
       ws.mLongitudinalFriction.Clear();
       ws.mLongitudinalFriction.AddPoint(0.0, 0.0);
       ws.mLongitudinalFriction.AddPoint(0.08, 1.0);
-      ws.mLongitudinalFriction.AddPoint(0.25, 0.96);
-      ws.mLongitudinalFriction.AddPoint(1.0, 0.84);
+      ws.mLongitudinalFriction.AddPoint(0.25, 0.98);
+      ws.mLongitudinalFriction.AddPoint(1.0, 0.90);
 
       ws.mLateralFriction.Clear();
       ws.mLateralFriction.AddPoint(0.0, 0.0);
-      ws.mLateralFriction.AddPoint(5.0, 1.0);
-      ws.mLateralFriction.AddPoint(18.0, 0.94);
-      ws.mLateralFriction.AddPoint(45.0, 0.78);
+      ws.mLateralFriction.AddPoint(4.0, 1.0);
+      ws.mLateralFriction.AddPoint(12.0, 1.0);
+      ws.mLateralFriction.AddPoint(25.0, 0.96);
+      ws.mLateralFriction.AddPoint(45.0, 0.88);
 
       // Brake 2,600 Nm (65% F / 35% R), Handbrake 3,400 Nm (Rear)
       ws.mMaxBrakeTorque = isFront ? 2600 * 0.65 : 2600 * 0.35;
@@ -315,10 +381,84 @@ export class RallyCar implements VehicleInterface {
     this.tireCallbacks.SetWheeledVehicleController(this.controller);
 
     // Pre-allocated Jolt scratch vectors
-    this.joltWheelRight = new Jolt.Vec3(1, 0, 0);
+    // (-1, 0, 0) aligns Jolt's wheel-local frame to identity with +Y up / +Z forward and outward-facing rims
+    this.joltWheelRight = new Jolt.Vec3(-1, 0, 0);
     this.joltWheelUp = new Jolt.Vec3(0, 1, 0);
     this.dragForceVec = new Jolt.Vec3(0, 0, 0);
     this.assistTorqueVec = new Jolt.Vec3(0, 0, 0);
+    this.knockImpulseVec = new Jolt.Vec3(0, 0, 0);
+    this.knockPointVec = new Jolt.RVec3(0, 0, 0);
+    this.myBodyIdKey = this.bodyId.GetIndexAndSequenceNumber();
+
+    // Wire Jolt ContactListenerJS to capture exact world-space manifold points, normals & materials.
+    // All body impulses & callbacks are queued here and drained safely in snapshotPostStep() outside Jolt.Step().
+    const enqueueContact = (
+      inBody1: number,
+      inBody2: number,
+      inManifold: number,
+      isPersisted: boolean,
+    ): void => {
+      if (this.contactQueueCount >= this.contactQueue.length) return;
+      const b1 = Jolt.wrapPointer(inBody1, Jolt.Body);
+      const b2 = Jolt.wrapPointer(inBody2, Jolt.Body);
+      const k1 = b1.GetID().GetIndexAndSequenceNumber();
+      const k2 = b2.GetID().GetIndexAndSequenceNumber();
+      const isCar1 = k1 === this.myBodyIdKey;
+      const isCar2 = k2 === this.myBodyIdKey;
+      if (!isCar1 && !isCar2) return;
+
+      const manifold = Jolt.wrapPointer(inManifold, Jolt.ContactManifold);
+      const wn = manifold.get_mWorldSpaceNormal();
+      // Jolt mWorldSpaceNormal points from Body1 toward Body2; flip if car is Body1 so normal points outward toward car
+      const sign = isCar1 ? -1 : 1;
+      const nx = wn.GetX() * sign;
+      const ny = wn.GetY() * sign;
+      const nz = wn.GetZ() * sign;
+
+      // Ignore flat road / ground floor contacts so driving over bumps never triggers crash juice
+      if (Math.abs(ny) > 0.72) return;
+
+      const cp = isCar1
+        ? manifold.GetWorldSpaceContactPointOn2(0)
+        : manifold.GetWorldSpaceContactPointOn1(0);
+
+      const carBody = isCar1 ? b1 : b2;
+      const cv = carBody.GetLinearVelocity();
+      const vx = cv.GetX();
+      const vy = cv.GetY();
+      const vz = cv.GetZ();
+      const approach = -(vx * nx + vy * ny + vz * nz);
+      const tangentSq = Math.max(0, vx * vx + vy * vy + vz * vz - approach * approach);
+      const tangentSpeed = Math.sqrt(tangentSq);
+
+      const otherKey = isCar1 ? k2 : k1;
+      const material = this.jolt.getBodyMaterial(otherKey);
+      const relSpeed = isPersisted ? Math.max(approach, tangentSpeed) : Math.max(approach, tangentSpeed * 0.6);
+      if (relSpeed < (isPersisted ? 3.0 : 1.6)) return;
+
+      const slot = this.contactQueue[this.contactQueueCount++];
+      slot.px = cp.GetX();
+      slot.py = cp.GetY();
+      slot.pz = cp.GetZ();
+      slot.nx = nx;
+      slot.ny = ny;
+      slot.nz = nz;
+      slot.relSpeed = relSpeed;
+      slot.isPersisted = isPersisted;
+      slot.material = material;
+    };
+
+    const contactListener = new Jolt.ContactListenerJS();
+    contactListener.OnContactValidate = () => Jolt.ValidateResult_AcceptAllContactsForThisBodyPair;
+    contactListener.OnContactAdded = (inBody1, inBody2, inManifold) => {
+      enqueueContact(inBody1, inBody2, inManifold, false);
+    };
+    contactListener.OnContactPersisted = (inBody1, inBody2, inManifold) => {
+      enqueueContact(inBody1, inBody2, inManifold, true);
+    };
+    contactListener.OnContactRemoved = () => {};
+    this.contactListener = contactListener;
+    physicsSystem.SetContactListener(contactListener);
 
     // Cleanup settings wrapper (retained by constraint internally)
     Jolt.destroy(vcSettings);
@@ -385,10 +525,19 @@ export class RallyCar implements VehicleInterface {
       w.SetAngularVelocity(0);
       w.SetSteerAngle(0);
       this.wheelTemps[i] = 0;
+      this.prevSusLen[i] = 0.38;
+      this.currSusLen[i] = 0.38;
+      this.prevSteer[i] = 0;
+      this.currSteer[i] = 0;
+      this.prevSpin[i] = 0;
+      this.currSpin[i] = 0;
+      this.wheelSpinAccum[i] = 0;
     }
 
     this.boost.reset();
     this.smoothedSteer = 0;
+    this.isDrifting = false;
+    this.driftDir = 0;
     this.airtimeTimer = 0;
     this.lastGroundedCount = 4;
     this.prevPos.set(pos.x, pos.y, pos.z);
@@ -406,9 +555,17 @@ export class RallyCar implements VehicleInterface {
     if (this.disposed) return;
     const { Jolt, bodyInterface } = this.jolt;
 
-    // Cache previous physics pose for interpolation
+    // Cache previous physics pose & wheel state for smooth render interpolation
     this.prevPos.copy(this.currPos);
     this.prevQuat.copy(this.currQuat);
+    for (let i = 0; i < 4; i++) {
+      this.prevSusLen[i] = this.currSusLen[i];
+      this.prevSteer[i] = this.currSteer[i];
+      this.prevSpin[i] = this.currSpin[i];
+      const w = this.constraint.GetWheel(i);
+      // Integrate spin monotonically so wheels never snap backwards across +/- PI
+      this.wheelSpinAccum[i] += w.GetAngularVelocity() * dt;
+    }
 
     const bp = this.body.GetCenterOfMassPosition();
     const bq = this.body.GetRotation();
@@ -477,7 +634,16 @@ export class RallyCar implements VehicleInterface {
     if (this.lastGroundedCount === 0 && groundedCount > 0 && this.airtimeTimer > 0.25) {
       const strength = THREE.MathUtils.clamp(this.airtimeTimer * 0.85, 0.2, 1.0);
       if (this.impactCallback) {
-        this.impactCallback({ strength, isLanding: true, isWallScrape: false });
+        this.evtContactPoint.copy(tmpPos);
+        this.evtContactPoint.y -= 0.42;
+        this.evtContactNormal.set(0, 1, 0);
+        this.evtPayload.strength = strength;
+        this.evtPayload.isLanding = true;
+        this.evtPayload.isWallScrape = false;
+        this.evtPayload.isSolidHit = false;
+        this.evtPayload.material = 'snow';
+        this.evtPayload.relativeSpeed = Math.abs(tmpVel.y);
+        this.impactCallback(this.evtPayload);
       }
       this.airtimeTimer = 0;
     } else if (groundedCount === 0) {
@@ -500,7 +666,15 @@ export class RallyCar implements VehicleInterface {
     );
 
     if (boostState.blowoutJustTriggered && this.impactCallback) {
-      this.impactCallback({ strength: 0.9, isLanding: false, isWallScrape: true });
+      this.evtContactPoint.copy(tmpPos).addScaledVector(tmpFwd, -2.0);
+      this.evtContactNormal.copy(tmpFwd).negate();
+      this.evtPayload.strength = 0.9;
+      this.evtPayload.isLanding = false;
+      this.evtPayload.isWallScrape = true;
+      this.evtPayload.isSolidHit = false;
+      this.evtPayload.material = 'metal';
+      this.evtPayload.relativeSpeed = 12;
+      this.impactCallback(this.evtPayload);
     }
 
     // Apply boost torque & RPM ceiling dynamically
@@ -508,34 +682,70 @@ export class RallyCar implements VehicleInterface {
     engine.mMaxTorque = BASE_MAX_TORQUE * boostState.torqueMultiplier;
     engine.mMaxRPM = BASE_MAX_RPM * boostState.rpmCeilingMultiplier;
 
-    // Speed-sensitive steer curve: 34 deg at low speed -> 11 deg at 180 km/h
+    // Speed-sensitive steer curve: snappy 36 deg low speed -> tight 14 deg at 180+ km/h
     const speedT = THREE.MathUtils.clamp(speedKmh / 180, 0, 1);
-    const maxSteerFactor = THREE.MathUtils.lerp(1.0, 11 / 34, speedT);
-    const targetSteer = -this.lastInput.steer * maxSteerFactor; // Jolt right is +1
+    const maxSteerFactor = THREE.MathUtils.lerp(1.0, 14 / 36, speedT);
+    const rawSteer = this.lastInput.steer; // +1 = left, -1 = right
+    const targetSteer = -rawSteer * maxSteerFactor; // Jolt right is +1
 
-    // Linear keyboard steering ramp: 3.5 / s ramp-in, 5.0 / s self-centering
+    // Asphalt 8 snappy keyboard steering ramp (instant response & crisp self-center, zero floaty lag)
     const steerDelta = targetSteer - this.smoothedSteer;
-    const isReturning = Math.abs(targetSteer) < Math.abs(this.smoothedSteer) || Math.sign(targetSteer) !== Math.sign(this.smoothedSteer);
-    const maxStep = (isReturning ? 5.0 : 3.5) * dt;
+    const isReturning =
+      Math.abs(targetSteer) < Math.abs(this.smoothedSteer) ||
+      Math.sign(targetSteer) !== Math.sign(this.smoothedSteer);
+    const maxStep = (isReturning ? 11.0 : 8.5) * dt;
     this.smoothedSteer += Math.max(-maxStep, Math.min(maxStep, steerDelta));
 
-    // Subtle counter-steer assist when drifting cleanly on snow/ice
-    let assistSteer = 0;
+    // Asphalt 8 Brake-to-Drift / Handbrake-to-Drift state machine
+    const brakeHeld = this.lastInput.brake > 0.25;
+    const handbrakeHeld = this.lastInput.handbrake;
+    const boostCancels = boostState.isBoosting && Math.abs(rawSteer) < 0.25;
+    if (
+      !this.isDrifting &&
+      groundedCount >= 2 &&
+      Math.abs(rawSteer) > 0.25 &&
+      ((brakeHeld && speedKmh > 42) || (handbrakeHeld && speedKmh > 28))
+    ) {
+      this.isDrifting = true;
+      this.driftDir = Math.sign(rawSteer);
+    } else if (
+      this.isDrifting &&
+      (speedKmh < 22 ||
+        groundedCount === 0 ||
+        boostCancels ||
+        (!brakeHeld && !handbrakeHeld && Math.abs(rawSteer) < 0.15))
+    ) {
+      this.isDrifting = false;
+      this.driftDir = 0;
+    } else if (this.isDrifting && Math.abs(rawSteer) > 0.5 && Math.sign(rawSteer) !== this.driftDir) {
+      // Allow crisp drift direction transitions in S-curves
+      this.driftDir = Math.sign(rawSteer);
+    }
+
     let driftAngleDeg = 0;
-    if (speedKmh > 18) {
-      const slipRad = Math.atan2(lateralSpeed, Math.max(2, Math.abs(forwardSpeed)));
-      driftAngleDeg = THREE.MathUtils.radToDeg(slipRad);
-      if (this.steeringAssistEnabled && groundedCount >= 2 && Math.abs(slipRad) > 0.14) {
-        assistSteer = THREE.MathUtils.clamp(slipRad * 0.28, -0.28, 0.28);
+    const slipRad = speedKmh > 12 ? Math.atan2(lateralSpeed, Math.max(2, Math.abs(forwardSpeed))) : 0;
+    driftAngleDeg = THREE.MathUtils.radToDeg(slipRad);
+
+    // Subtle counter-steer stabilization so the car feels glued on straights and controllable in slides
+    let assistSteer = 0;
+    if (this.steeringAssistEnabled && groundedCount >= 2 && speedKmh > 18) {
+      if (this.isDrifting) {
+        assistSteer = THREE.MathUtils.clamp(slipRad * 0.16, -0.18, 0.18);
+      } else if (Math.abs(slipRad) > 0.08) {
+        assistSteer = THREE.MathUtils.clamp(slipRad * 0.42, -0.34, 0.34);
       }
     }
 
     const finalRight = THREE.MathUtils.clamp(this.smoothedSteer + assistSteer, -1, 1);
 
     // Handle forward / reverse with clean speed-gated hysteresis on W / S
+    // (When brake-to-drifting at speed, keep forward drive engaged so Asphalt 8 drifts carry speed!)
     let fwdInput = this.lastInput.throttle * boostState.throttleCap;
     let brakeInput = this.lastInput.brake;
-    if (brakeInput > 0.1) {
+    if (this.isDrifting) {
+      fwdInput = Math.max(fwdInput, 0.85 * boostState.throttleCap);
+      brakeInput = 0;
+    } else if (brakeInput > 0.1) {
       if (forwardSpeed > 1.5) {
         fwdInput = 0; // Service brake while moving forward
       } else if (forwardSpeed < 0.5) {
@@ -551,27 +761,52 @@ export class RallyCar implements VehicleInterface {
       fwdInput,
       finalRight,
       brakeInput,
-      this.lastInput.handbrake ? 1.0 : 0.0,
+      this.isDrifting ? 0.0 : handbrakeHeld ? 1.0 : 0.0,
     );
 
-    // Rolling resistance + aerodynamic drag (zero-allocation AddForce)
+    // Aerodynamic drag, downforce, and Asphalt 8 arcade grip / drift-assist forces
     if (speedMs > 0.2) {
-      const aeroDrag = 0.42 * speedMs * speedMs;
-      const rollingDrag = groundedCount > 0 ? 185 * avgDrag * Math.min(speedMs, 10) * 0.28 : 0;
+      const aeroDrag = 0.32 * speedMs * speedMs;
+      const rollingDrag = groundedCount > 0 ? 120 * avgDrag * Math.min(speedMs, 10) * 0.25 : 0;
       const totalDrag = aeroDrag + rollingDrag;
       const invSpeed = -totalDrag / speedMs;
-      this.dragForceVec.Set(tmpVel.x * invSpeed, tmpVel.y * invSpeed * 0.2, tmpVel.z * invSpeed);
+      // Progressive downforce keeps tires planted over crests & high-speed sweeps
+      const downforce = groundedCount > 0 ? -Math.min(18000, 1.35 * speedMs * speedMs) : 0;
+      this.dragForceVec.Set(tmpVel.x * invSpeed, tmpVel.y * invSpeed * 0.2 + downforce, tmpVel.z * invSpeed);
       bodyInterface.AddForce(this.bodyId, this.dragForceVec, Jolt.EActivation_Activate);
     }
 
-    // Subtle yaw damping assist at high slip angles to stop keyboard spinouts
-    if (this.steeringAssistEnabled && groundedCount >= 2 && Math.abs(bav.GetY()) > 1.2) {
-      const excessYaw = bav.GetY() - Math.sign(bav.GetY()) * 1.2;
-      this.assistTorqueVec.Set(0, -excessYaw * 950, 0);
-      bodyInterface.AddTorque(this.bodyId, this.assistTorqueVec, Jolt.EActivation_Activate);
+    if (groundedCount >= 2 && speedKmh > 14) {
+      if (this.isDrifting) {
+        // Carry speed cleanly through the bend & nudge car smoothly into a controlled tail-out drift
+        const desiredYawRate = this.driftDir * THREE.MathUtils.lerp(1.45, 0.98, speedT);
+        const yawErr = desiredYawRate - bav.GetY();
+        this.assistTorqueVec.Set(0, yawErr * 4200, 0);
+        bodyInterface.AddTorque(this.bodyId, this.assistTorqueVec, Jolt.EActivation_Activate);
+
+        // Mild forward drift-retention thrust (Asphalt 8 doesn't bog down mid-drift!)
+        const holdThrust = 2100 * (1 - speedT * 0.25);
+        this.dragForceVec.Set(tmpFwd.x * holdThrust, 0, tmpFwd.z * holdThrust);
+        bodyInterface.AddForce(this.bodyId, this.dragForceVec, Jolt.EActivation_Activate);
+      } else {
+        // High-grip rail-like lateral damping on straights & non-drift corners (eliminates mushy snow sliding)
+        const latKill = -lateralSpeed * 3800 * (this.steeringAssistEnabled ? 1.0 : 0.45);
+        this.dragForceVec.Set(tmpRight.x * latKill, 0, tmpRight.z * latKill);
+        bodyInterface.AddForce(this.bodyId, this.dragForceVec, Jolt.EActivation_Activate);
+
+        // Crisp turn-in assist & anti-spin yaw damping when steering normally
+        const yawTarget = rawSteer * THREE.MathUtils.lerp(1.55, 0.88, speedT);
+        const yawErr = yawTarget - bav.GetY();
+        this.assistTorqueVec.Set(0, yawErr * 2800, 0);
+        bodyInterface.AddTorque(this.bodyId, this.assistTorqueVec, Jolt.EActivation_Activate);
+      }
     }
 
-    // Keep body awake
+    // Keep body awake & add mild anti-flip damping on violent wall glances
+    if (Math.abs(bav.GetX()) > 1.8 || Math.abs(bav.GetZ()) > 1.8) {
+      this.assistTorqueVec.Set(-bav.GetX() * 1400, 0, -bav.GetZ() * 1400);
+      bodyInterface.AddTorque(this.bodyId, this.assistTorqueVec, Jolt.EActivation_Activate);
+    }
     if (Math.abs(fwdInput) > 0.01) {
       bodyInterface.ActivateBody(this.bodyId);
     }
@@ -603,10 +838,117 @@ export class RallyCar implements VehicleInterface {
   /** Called strictly after Jolt.Step() so render interpolation matches exact physics poses. */
   snapshotPostStep(): void {
     if (this.disposed) return;
+    const { bodyInterface } = this.jolt;
     const bp = this.body.GetPosition(); // Shape origin (already accounts for OffsetCenterOfMassShape)
     const bq = this.body.GetRotation();
     this.currPos.set(bp.GetX(), bp.GetY(), bp.GetZ());
     this.currQuat.set(bq.GetX(), bq.GetY(), bq.GetZ(), bq.GetW());
+    for (let i = 0; i < 4; i++) {
+      const w = this.constraint.GetWheel(i);
+      this.currSusLen[i] = w.GetSuspensionLength();
+      this.currSteer[i] = w.GetSteerAngle();
+      this.currSpin[i] = this.wheelSpinAccum[i];
+    }
+
+    // Drain Jolt ContactListenerJS ring buffer safely outside solver step
+    if (this.contactQueueCount > 0) {
+      const nowMs = performance.now();
+      let strongestIdx = -1;
+      let strongestSpeed = 0;
+      let scrapeIdx = -1;
+      let scrapeSpeed = 0;
+
+      for (let i = 0; i < this.contactQueueCount; i++) {
+        const c = this.contactQueue[i];
+        if (!c.isPersisted && c.relSpeed > strongestSpeed) {
+          strongestSpeed = c.relSpeed;
+          strongestIdx = i;
+        } else if (c.isPersisted && c.relSpeed > scrapeSpeed) {
+          scrapeSpeed = c.relSpeed;
+          scrapeIdx = i;
+        }
+      }
+
+      if (strongestIdx >= 0 && nowMs - this.lastSolidImpactMs > 110) {
+        const c = this.contactQueue[strongestIdx];
+        this.lastSolidImpactMs = nowMs;
+
+        // AAA collision knockback: real lever-arm impulse (r x J) using Jolt AddImpulse(J, point)
+        // Gives authentic nose deflection & chassis roll away from the obstacle without flipping or dead-stopping.
+        const mass = 1280; // Match chassis mMass
+        const stiffness =
+          c.material === 'metal' || c.material === 'concrete'
+            ? 0.34
+            : c.material === 'rock'
+              ? 0.30
+              : c.material === 'wood'
+                ? 0.24
+                : 0.14;
+        const reboundDeltaV = Math.min(10.5, Math.max(0, c.relSpeed * stiffness));
+        if (reboundDeltaV > 0.65) {
+          const nyClamped = THREE.MathUtils.clamp(c.ny, -0.05, 0.12);
+          const nLen = Math.max(0.001, Math.hypot(c.nx, nyClamped, c.nz));
+          const ix = (c.nx / nLen) * reboundDeltaV * mass;
+          const iy = (nyClamped / nLen) * reboundDeltaV * mass * 0.4;
+          const iz = (c.nz / nLen) * reboundDeltaV * mass;
+          this.knockImpulseVec.Set(ix, iy, iz);
+          // Shift vertical lever arm toward CoM so glancing hits deflect in yaw/roll, not wild pitch flips
+          const comY = this.body.GetCenterOfMassPosition().GetY();
+          this.knockPointVec.Set(c.px, THREE.MathUtils.lerp(comY, c.py, 0.35), c.pz);
+          bodyInterface.AddImpulse(this.bodyId, this.knockImpulseVec, this.knockPointVec);
+        }
+
+        if (this.impactCallback) {
+          const strength = THREE.MathUtils.clamp(c.relSpeed / 26, 0.12, 1.0);
+          this.evtContactPoint.set(c.px, c.py, c.pz);
+          this.evtContactNormal.set(c.nx, c.ny, c.nz);
+          this.evtPayload.strength = strength;
+          this.evtPayload.isLanding = false;
+          this.evtPayload.isWallScrape = false;
+          this.evtPayload.isSolidHit = true;
+          this.evtPayload.material = c.material;
+          this.evtPayload.relativeSpeed = c.relSpeed;
+          this.impactCallback(this.evtPayload);
+        }
+      } else if (scrapeIdx >= 0 && nowMs - this.lastScrapeFxMs > 65) {
+        const c = this.contactQueue[scrapeIdx];
+        this.lastScrapeFxMs = nowMs;
+        if (this.impactCallback) {
+          const strength = THREE.MathUtils.clamp(c.relSpeed / 38, 0.08, 0.65);
+          this.evtContactPoint.set(c.px, c.py, c.pz);
+          this.evtContactNormal.set(c.nx, c.ny, c.nz);
+          this.evtPayload.strength = strength;
+          this.evtPayload.isLanding = false;
+          this.evtPayload.isWallScrape = true;
+          this.evtPayload.isSolidHit = false;
+          this.evtPayload.material = c.material;
+          this.evtPayload.relativeSpeed = c.relSpeed;
+          this.impactCallback(this.evtPayload);
+        }
+      }
+
+      this.contactQueueCount = 0;
+    }
+  }
+
+  /** Applies a continuous world-space force at a world point (e.g., water buoyancy & bow wave drag). */
+  applyForceAtPoint(
+    fx: number,
+    fy: number,
+    fz: number,
+    px: number,
+    py: number,
+    pz: number,
+  ): void {
+    if (this.disposed) return;
+    this.knockImpulseVec.Set(fx, fy, fz);
+    this.knockPointVec.Set(px, py, pz);
+    this.jolt.bodyInterface.AddForce(
+      this.bodyId,
+      this.knockImpulseVec,
+      this.knockPointVec,
+      this.jolt.Jolt.EActivation_Activate,
+    );
   }
 
   syncVisuals(alpha: number): void {
@@ -621,23 +963,31 @@ export class RallyCar implements VehicleInterface {
     this.rig.chassisBody.position.copy(tmpPos);
     this.rig.chassisBody.quaternion.copy(tmpQuat);
 
-    // Sync all 4 wheel hub transforms from Jolt
+    // Smoothly interpolate all 4 wheel hubs in the SAME interpolated chassis frame as the body:
+    // - zero un-interpolated wheel jitter/snapping against fenders on 60/120/144 Hz screens
+    // - Brake_Caliper stays fixed on the knuckle (`wheels[i]`), never spins with the tire
+    // - Tire/Rim/Rotor rotate monotonically inside `wheelSpins[i]` around local +X (zero +/-PI wrap snap)
     for (let i = 0; i < 4; i++) {
-      const m = this.constraint.GetWheelWorldTransform(i, this.joltWheelRight, this.joltWheelUp);
-      const c0 = m.GetColumn4(0);
-      const c1 = m.GetColumn4(1);
-      const c2 = m.GetColumn4(2);
-      const c3 = m.GetColumn4(3);
-      tmpMat.set(
-        c0.GetX(), c1.GetX(), c2.GetX(), c3.GetX(),
-        c0.GetY(), c1.GetY(), c2.GetY(), c3.GetY(),
-        c0.GetZ(), c1.GetZ(), c2.GetZ(), c3.GetZ(),
-        0, 0, 0, 1,
-      );
-      tmpMat.decompose(tmpWheelPos, tmpWheelQuat, tmpScale);
-      const wg = this.rig.wheels[i];
-      wg.position.copy(tmpWheelPos);
-      wg.quaternion.copy(tmpWheelQuat);
+      const wp = WHEEL_POSITIONS[i];
+      const susLen = this.prevSusLen[i] + (this.currSusLen[i] - this.prevSusLen[i]) * alpha;
+      const steerAngle = this.prevSteer[i] + (this.currSteer[i] - this.prevSteer[i]) * alpha;
+      const spinAngle = this.prevSpin[i] + (this.currSpin[i] - this.prevSpin[i]) * alpha;
+
+      this.tmpWheelLocal.set(wp.x, wp.y - susLen, wp.z).applyQuaternion(tmpQuat).add(tmpPos);
+      this.tmpSteerQuat.setFromAxisAngle(WORLD_UP, steerAngle);
+
+      const knuckle = this.rig.wheels[i];
+      knuckle.position.copy(this.tmpWheelLocal);
+      knuckle.quaternion.copy(tmpQuat).multiply(this.tmpSteerQuat);
+
+      const spinGroup = this.rig.wheelSpins?.[i];
+      if (spinGroup) {
+        this.tmpSpinQuat.setFromAxisAngle(this.WHEEL_X_AXIS, spinAngle);
+        spinGroup.quaternion.copy(this.tmpSpinQuat);
+      } else {
+        this.tmpSpinQuat.setFromAxisAngle(this.WHEEL_X_AXIS, spinAngle);
+        knuckle.quaternion.multiply(this.tmpSpinQuat);
+      }
 
       // Update brake rotor glow intensity
       this.rig.brakeRotors[i].emissiveIntensity = this.wheelTemps[i] * 3.8;
@@ -684,14 +1034,18 @@ export class RallyCar implements VehicleInterface {
     const { Jolt, physicsSystem } = this.jolt;
     physicsSystem.RemoveStepListener(this.stepListener);
     physicsSystem.RemoveConstraint(this.constraint);
+    physicsSystem.SetContactListener(null as unknown as JoltNS.ContactListener);
     this.constraint.Release();
     this.collisionTester.Release();
+    Jolt.destroy(this.contactListener);
     Jolt.destroy(this.stepListener);
     Jolt.destroy(this.tireCallbacks);
     Jolt.destroy(this.joltWheelRight);
     Jolt.destroy(this.joltWheelUp);
     Jolt.destroy(this.dragForceVec);
     Jolt.destroy(this.assistTorqueVec);
+    Jolt.destroy(this.knockImpulseVec);
+    Jolt.destroy(this.knockPointVec);
     this.rig.root.removeFromParent();
     this.rig.dispose();
   }

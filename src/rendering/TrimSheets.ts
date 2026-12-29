@@ -67,7 +67,7 @@ function createTrimCanvasPair(
   albedoTex.colorSpace = THREE.SRGBColorSpace;
   albedoTex.wrapS = THREE.RepeatWrapping;
   albedoTex.wrapT = THREE.ClampToEdgeWrapping;
-  albedoTex.anisotropy = 4;
+  albedoTex.anisotropy = 16;
 
   const ormTex = new THREE.CanvasTexture(ormCanvas);
   ormTex.colorSpace = THREE.NoColorSpace;

@@ -22,6 +22,7 @@ export class AudioBus {
   sfxGain: GainNode | null = null;
   musicGain: GainNode | null = null;
   isUnlocked = false;
+  private paused = false;
 
   unlock(): void {
     if (this.isUnlocked) {
@@ -57,10 +58,15 @@ export class AudioBus {
     this.applyGains();
   }
 
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+    this.applyGains();
+  }
+
   private applyGains(): void {
     if (!this.ctx || !this.masterGain || !this.sfxGain || !this.musicGain) return;
     const t = this.ctx.currentTime;
-    const masterVal = this.volumes.muted ? 0 : this.volumes.master;
+    const masterVal = this.volumes.muted || this.paused ? 0 : this.volumes.master;
     this.masterGain.gain.setTargetAtTime(masterVal, t, 0.03);
     this.sfxGain.gain.setTargetAtTime(this.volumes.sfx, t, 0.03);
     this.musicGain.gain.setTargetAtTime(this.volumes.music, t, 0.03);

@@ -16,6 +16,8 @@ const ALWAYS_VISIBLE_NAMES = [
   'Wheel_Snow_Particles',
   'Wall_Scrape_Sparks',
   'AO_Car_Contact',
+  'OuterMountainSkirt',
+  'ValleyFloor',
 ];
 
 const SPLIT_SPAN_THRESHOLD_M = 700;

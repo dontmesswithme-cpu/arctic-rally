@@ -31,14 +31,14 @@ const COLOR_GRADE_FRAG = /* glsl */ `
     vec3 warmHighlightTint = vec3(1.09, 1.01, 0.90);
     color = mix(color, color * warmHighlightTint, hiW * 0.45 * tintWeight);
 
-    // 3. Gentle cinematic S-curve contrast
+    // 3. Punchy cinematic S-curve contrast
     vec3 clamped = clamp(color, 0.0, 1.0);
     vec3 sCurve = clamped * clamped * (3.0 - 2.0 * clamped);
-    color = mix(color, sCurve, 0.14);
+    color = mix(color, sCurve, 0.22);
 
     // 4. Clean vibrance keeping electric cyan / magenta plasma vivid
     float postLuma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    float vibranceBoost = 0.12 * smoothstep(0.05, 0.45, sat);
+    float vibranceBoost = 0.18 * smoothstep(0.05, 0.45, sat);
     color = max(mix(vec3(postLuma), color, 1.0 + vibranceBoost), vec3(0.0));
 
     // 5. Subtle cinematic lens vignette framing the stage

@@ -1,45 +1,59 @@
 {
-  "generatedAt": "2026-12-28T08:55:29.018Z",
+  "generatedAt": "2026-12-29T15:49:37.759Z",
   "totals": {
-    "rawBytes": 4644056,
-    "gzipBytes": 1438529,
-    "jsWasmRawBytes": 4632721,
-    "jsWasmGzipBytes": 1435356,
-    "initialBootRawBytes": 3801415,
-    "initialBootGzipBytes": 1104512,
-    "lazyRawBytes": 842641,
-    "lazyGzipBytes": 334017,
-    "lazyPathTracerBytes": 208339,
+    "rawBytes": 24977411,
+    "gzipBytes": 16098916,
+    "jsWasmRawBytes": 5534933,
+    "jsWasmGzipBytes": 1797400,
+    "initialBootRawBytes": 3995530,
+    "initialBootGzipBytes": 1160849,
+    "lazyRawBytes": 20981881,
+    "lazyGzipBytes": 14938067,
+    "lazyPathTracerBytes": 208352,
     "initialContainsPathTracer": false
   },
   "categories": {
     "js": {
-      "rawBytes": 2077556,
-      "gzipBytes": 434660,
-      "count": 9
+      "rawBytes": 2452435,
+      "gzipBytes": 549169,
+      "count": 14
     },
     "css": {
-      "rawBytes": 9947,
-      "gzipBytes": 2496,
+      "rawBytes": 17234,
+      "gzipBytes": 3908,
       "count": 1
     },
     "wasm": {
-      "rawBytes": 2555165,
-      "gzipBytes": 1000696,
-      "count": 2
+      "rawBytes": 3082498,
+      "gzipBytes": 1248231,
+      "count": 3
     },
     "other": {
-      "rawBytes": 1388,
-      "gzipBytes": 677,
-      "count": 1
+      "rawBytes": 19425244,
+      "gzipBytes": 14297608,
+      "count": 11
     }
   },
   "files": [
     {
-      "path": "assets/OrbitControls-cw6-GyrY.js",
+      "path": "assets/GLTFLoader-D_tCso8N.js",
       "kind": "js",
-      "rawBytes": 20086,
-      "gzipBytes": 4382,
+      "rawBytes": 45288,
+      "gzipBytes": 13171,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/KTX2Loader-DEznNHzj.js",
+      "kind": "js",
+      "rawBytes": 59333,
+      "gzipBytes": 23963,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/OrbitControls-DmzbdSZh.js",
+      "kind": "js",
+      "rawBytes": 20088,
+      "gzipBytes": 4380,
       "tier": "lazy"
     },
     {
@@ -50,17 +64,38 @@
       "tier": "lazy"
     },
     {
-      "path": "assets/index-BglWRx6F.css",
+      "path": "assets/basis_transcoder-VXdx5NbI.wasm",
+      "kind": "wasm",
+      "rawBytes": 527333,
+      "gzipBytes": 247535,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/basis_transcoder-o4Hde_L7.js",
+      "kind": "js",
+      "rawBytes": 57529,
+      "gzipBytes": 15143,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/culling.worker-lhKQVq5u.js",
+      "kind": "js",
+      "rawBytes": 422,
+      "gzipBytes": 320,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/index-BRlTB17q.css",
       "kind": "css",
-      "rawBytes": 9947,
-      "gzipBytes": 2496,
+      "rawBytes": 17234,
+      "gzipBytes": 3908,
       "tier": "initial"
     },
     {
-      "path": "assets/index-DhlEyf0w.js",
+      "path": "assets/index-CUwU9HT7.js",
       "kind": "js",
-      "rawBytes": 183608,
-      "gzipBytes": 58194,
+      "rawBytes": 329198,
+      "gzipBytes": 101950,
       "tier": "initial"
     },
     {
@@ -78,10 +113,80 @@
       "tier": "initial"
     },
     {
-      "path": "assets/postprocessing-Cj03DE17.js",
+      "path": "assets/meshopt_decoder.module-CUl-7OkR.js",
       "kind": "js",
-      "rawBytes": 640465,
-      "gzipBytes": 155056,
+      "rawBytes": 26474,
+      "gzipBytes": 7268,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/models/foliage_kit.glb",
+      "kind": "other",
+      "rawBytes": 4810128,
+      "gzipBytes": 4575701,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/models/rally_car.glb",
+      "kind": "other",
+      "rawBytes": 6619168,
+      "gzipBytes": 3246505,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/models/street_kit.glb",
+      "kind": "other",
+      "rawBytes": 1248624,
+      "gzipBytes": 866600,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/models/town_kit.glb",
+      "kind": "other",
+      "rawBytes": 2285872,
+      "gzipBytes": 1761715,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/models/tunnels_kit.glb",
+      "kind": "other",
+      "rawBytes": 3812476,
+      "gzipBytes": 3201177,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/mountains/peak_horns.webp",
+      "kind": "other",
+      "rawBytes": 115494,
+      "gzipBytes": 115193,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/mountains/peak_massif.webp",
+      "kind": "other",
+      "rawBytes": 117598,
+      "gzipBytes": 117147,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/mountains/peak_spire.webp",
+      "kind": "other",
+      "rawBytes": 107480,
+      "gzipBytes": 107102,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/mountains/ridge_foothill.webp",
+      "kind": "other",
+      "rawBytes": 101612,
+      "gzipBytes": 101016,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/postprocessing-CZldqcwd.js",
+      "kind": "js",
+      "rawBytes": 680693,
+      "gzipBytes": 165927,
       "tier": "initial"
     },
     {
@@ -92,10 +197,17 @@
       "tier": "initial"
     },
     {
-      "path": "assets/src-wkVeZ3ZV.js",
+      "path": "assets/src-BwAHgPRr.js",
       "kind": "js",
-      "rawBytes": 208339,
-      "gzipBytes": 59041,
+      "rawBytes": 208352,
+      "gzipBytes": 59060,
+      "tier": "lazy"
+    },
+    {
+      "path": "assets/ui/loading_bg.webp",
+      "kind": "other",
+      "rawBytes": 204394,
+      "gzipBytes": 204477,
       "tier": "lazy"
     },
     {
@@ -122,8 +234,8 @@
     {
       "path": "index.html",
       "kind": "other",
-      "rawBytes": 1388,
-      "gzipBytes": 677,
+      "rawBytes": 2398,
+      "gzipBytes": 975,
       "tier": "initial"
     }
   ]

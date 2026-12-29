@@ -96,6 +96,12 @@ export class InputManager {
     return s;
   }
 
+  clear(): void {
+    this.keys.clear();
+    this.resetLatched = false;
+    this.cameraLatched = false;
+  }
+
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);

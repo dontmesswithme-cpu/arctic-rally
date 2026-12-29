@@ -28,17 +28,20 @@ export interface LODStats {
 }
 
 const MAX_DIST_BY_PREFIX: ReadonlyArray<{ prefix: string; maxDist: number }> = [
-  { prefix: 'PineTrunks', maxDist: 115 },
-  { prefix: 'TownHVAC', maxDist: 180 },
-  { prefix: 'StreetLampHeads', maxDist: 240 },
-  { prefix: 'SnowFences', maxDist: 260 },
-  { prefix: 'HazardBeacons', maxDist: 260 },
+  { prefix: 'PineTrunks', maxDist: 6000 },
+  { prefix: 'TownHVAC', maxDist: 6000 },
+  { prefix: 'StreetLampHeads', maxDist: 6000 },
+  { prefix: 'SnowFences', maxDist: 6000 },
+  { prefix: 'SnowFence_', maxDist: 6000 },
+  { prefix: 'HazardBeacons', maxDist: 6000 },
+  { prefix: 'HazardBeacon_', maxDist: 6000 },
+  { prefix: 'FallenLog_', maxDist: 6000 },
 ];
 
-const PINE_LOD0_DIST_SQ = 85 * 85;
-const PINE_LOD1_DIST_SQ = 300 * 300;
+const PINE_LOD0_DIST_SQ = 2500 * 2500;
+const PINE_LOD1_DIST_SQ = 6000 * 6000;
 const REBUCKET_DIST_SQ = 18 * 18;
-const VEHICLE_MICRO_DIST_SQ = 35 * 35;
+const VEHICLE_MICRO_DIST_SQ = 1000 * 1000;
 
 /**
  * Phase 3 Step 4: Distance-Bucketed Instanced LOD & Micro-Greeble Culling.
@@ -59,6 +62,7 @@ export class LODManager {
   private activeCount = 0;
   private pineLod1Count = 0;
   private vehicleDetailActive = true;
+  private impostorModeEnabled = true;
 
   constructor(
     scene: THREE.Scene,
@@ -203,7 +207,7 @@ export class LODManager {
         if (dSq <= PINE_LOD0_DIST_SQ) {
           dst0.set(p.srcMatrices.subarray(i * 16, i * 16 + 16), c0 * 16);
           c0++;
-        } else if (dSq <= PINE_LOD1_DIST_SQ) {
+        } else if (!this.impostorModeEnabled && dSq <= PINE_LOD1_DIST_SQ) {
           dst1.set(p.srcMatrices.subarray(i * 16, i * 16 + 16), c1 * 16);
           c1++;
         }
@@ -228,6 +232,11 @@ export class LODManager {
 
     this.activeCount = active;
     this.pineLod1Count = lod1Total;
+  }
+
+  setImpostorMode(enabled: boolean): void {
+    this.impostorModeEnabled = enabled;
+    this.lastUpdatePos.set(Infinity, Infinity, Infinity);
   }
 
   getStats(): LODStats {

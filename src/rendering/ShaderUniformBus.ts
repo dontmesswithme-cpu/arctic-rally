@@ -7,7 +7,6 @@ export type EffectUniformKey =
   | 'uAOEnabled'
   | 'uHDRIEnabled'
   | 'uCSMEnabled'
-  | 'uPlanarReflectEnabled'
   | 'uSnowSSSEnabled'
   | 'uParticlesEnabled'
   | 'uVolumetricLightsEnabled'
@@ -29,7 +28,6 @@ export const PHASE_2_EFFECT_TOGGLES: readonly EffectToggleDescriptor[] = [
   { key: 'uAOEnabled', label: 'Ambient Occlusion', phaseNote: 'LIVE · Phase 2.4' },
   { key: 'uHDRIEnabled', label: 'Evening HDRI Sky & IBL', phaseNote: 'LIVE · Phase 2.5' },
   { key: 'uCSMEnabled', label: 'Cascaded Shadow Maps', phaseNote: 'LIVE · Phase 2.6' },
-  { key: 'uPlanarReflectEnabled', label: 'Frozen Lake Planar Reflect', phaseNote: 'LIVE · Phase 2.7' },
   { key: 'uSnowSSSEnabled', label: 'Fake Snow SSS', phaseNote: 'LIVE · Phase 2.8' },
   { key: 'uParticlesEnabled', label: 'Snow Particles & Sparks', phaseNote: 'LIVE · Phase 2.9' },
   { key: 'uVolumetricLightsEnabled', label: 'Volumetric Headlight Beams', phaseNote: 'LIVE · Phase 2.10' },
@@ -53,7 +51,6 @@ export const ShaderUniformBus: Record<'uTime' | EffectUniformKey, { value: numbe
   uAOEnabled: { value: 1.0 },
   uHDRIEnabled: { value: 1.0 },
   uCSMEnabled: { value: 1.0 },
-  uPlanarReflectEnabled: { value: 1.0 },
   uSnowSSSEnabled: { value: 1.0 },
   uParticlesEnabled: { value: 1.0 },
   uVolumetricLightsEnabled: { value: 1.0 },
@@ -75,7 +72,6 @@ export function getEffectToggleSnapshot(): Record<EffectUniformKey, boolean> {
     uAOEnabled: ShaderUniformBus.uAOEnabled.value >= 0.5,
     uHDRIEnabled: ShaderUniformBus.uHDRIEnabled.value >= 0.5,
     uCSMEnabled: ShaderUniformBus.uCSMEnabled.value >= 0.5,
-    uPlanarReflectEnabled: ShaderUniformBus.uPlanarReflectEnabled.value >= 0.5,
     uSnowSSSEnabled: ShaderUniformBus.uSnowSSSEnabled.value >= 0.5,
     uParticlesEnabled: ShaderUniformBus.uParticlesEnabled.value >= 0.5,
     uVolumetricLightsEnabled: ShaderUniformBus.uVolumetricLightsEnabled.value >= 0.5,
