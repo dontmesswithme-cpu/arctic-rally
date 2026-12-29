@@ -947,22 +947,41 @@ async function boot(): Promise<void> {
   const rotateOverlay = document.getElementById('rotate-overlay');
   const rotateDismissBtn = document.getElementById('rotate-dismiss-btn');
   let rotateDismissed = false;
+  let rotateSettleTimers: number[] = [];
   const syncRotatePrompt = (): void => {
     if (!rotateOverlay) return;
+    const vp = getViewportSize();
+    const mqPortrait = window.matchMedia?.('(orientation: portrait)').matches ?? vp.height > vp.width;
     const isPortraitPhone =
       touchControls.getSettings().enabled &&
-      window.innerHeight > window.innerWidth &&
-      window.innerWidth <= 720;
+      mqPortrait &&
+      Math.min(vp.width, vp.height) <= 720;
     rotateOverlay.hidden = rotateDismissed || !isPortraitPhone;
+  };
+  const onOrientationLayoutSync = (): void => {
+    const run = (): void => {
+      const vp = getViewportSize();
+      renderer.handleResize();
+      postProcessing.setSize(vp.width, vp.height);
+      syncRotatePrompt();
+    };
+    run();
+    for (const id of rotateSettleTimers) window.clearTimeout(id);
+    rotateSettleTimers = [
+      window.setTimeout(run, 80),
+      window.setTimeout(run, 220),
+      window.setTimeout(run, 420),
+    ];
   };
   const onRotateDismiss = (): void => {
     rotateDismissed = true;
     if (rotateOverlay) rotateOverlay.hidden = true;
-    toggleFullscreen();
+    onOrientationLayoutSync();
   };
   rotateDismissBtn?.addEventListener('click', onRotateDismiss);
   window.addEventListener('resize', syncRotatePrompt);
-  window.addEventListener('orientationchange', syncRotatePrompt);
+  window.addEventListener('orientationchange', onOrientationLayoutSync);
+  screen.orientation?.addEventListener?.('change', onOrientationLayoutSync);
   syncRotatePrompt();
 
   setLoading('Ready', 100);
@@ -1017,16 +1036,33 @@ async function boot(): Promise<void> {
     runBenchmark: (label = 'Phase 4.0 Optimized', benchMode: 'quick' | 'full' = 'quick') =>
       benchmark.start(label, benchMode),
     getLastBenchmark: () => benchmark.lastReport,
+    getQualityPreset: () => activePresetId,
+    setQualityPreset: (id: QualityPresetId) => applyQualityPreset(id, true),
+    getTouchSettings: () => touchControls.getSettings(),
     warpToS,
     respawn: () => car.reset(),
   };
 
   window.addEventListener('beforeunload', () => {
     window.removeEventListener('resize', onResizeSync);
+    window.visualViewport?.removeEventListener('resize', onResizeSync);
+    window.removeEventListener('resize', syncRotatePrompt);
+    window.removeEventListener('orientationchange', onOrientationLayoutSync);
+    screen.orientation?.removeEventListener?.('change', onOrientationLayoutSync);
+    for (const id of rotateSettleTimers) window.clearTimeout(id);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    window.removeEventListener('pagehide', onPageHide);
+    canvas.removeEventListener('webglcontextlost', onContextLost);
+    canvas.removeEventListener('webglcontextrestored', onContextRestored);
+    contextReloadBtn?.removeEventListener('click', onContextReloadClick);
+    rotateDismissBtn?.removeEventListener('click', onRotateDismiss);
     window.removeEventListener('pointerdown', unlockAudio);
+    window.removeEventListener('touchstart', unlockAudio);
     window.removeEventListener('keydown', unlockAudio);
     window.removeEventListener('keydown', onMinimapKey);
     window.removeEventListener('keydown', onEscapeKey);
+    releaseWakeLock();
+    touchControls.dispose();
     photoMode.dispose();
     engine.dispose();
     jobSystem.dispose();

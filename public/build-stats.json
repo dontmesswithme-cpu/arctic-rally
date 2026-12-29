@@ -1,26 +1,26 @@
 {
-  "generatedAt": "2026-12-29T20:13:59.951Z",
+  "generatedAt": "2026-12-29T20:18:23.042Z",
   "totals": {
-    "rawBytes": 25016868,
-    "gzipBytes": 16108893,
-    "jsWasmRawBytes": 5561065,
-    "jsWasmGzipBytes": 1804381,
-    "initialBootRawBytes": 4034987,
-    "initialBootGzipBytes": 1170826,
+    "rawBytes": 25020704,
+    "gzipBytes": 16109647,
+    "jsWasmRawBytes": 5563863,
+    "jsWasmGzipBytes": 1804973,
+    "initialBootRawBytes": 4038823,
+    "initialBootGzipBytes": 1171582,
     "lazyRawBytes": 20981881,
-    "lazyGzipBytes": 14938067,
+    "lazyGzipBytes": 14938065,
     "lazyPathTracerBytes": 208352,
     "initialContainsPathTracer": false
   },
   "categories": {
     "js": {
-      "rawBytes": 2478567,
-      "gzipBytes": 556150,
+      "rawBytes": 2481365,
+      "gzipBytes": 556742,
       "count": 14
     },
     "css": {
-      "rawBytes": 28473,
-      "gzipBytes": 6024,
+      "rawBytes": 29511,
+      "gzipBytes": 6186,
       "count": 1
     },
     "wasm": {
@@ -36,10 +36,10 @@
   },
   "files": [
     {
-      "path": "assets/GLTFLoader-DS1E74kn.js",
+      "path": "assets/GLTFLoader-DyA3AypC.js",
       "kind": "js",
       "rawBytes": 45288,
-      "gzipBytes": 13171,
+      "gzipBytes": 13169,
       "tier": "lazy"
     },
     {
@@ -85,17 +85,17 @@
       "tier": "lazy"
     },
     {
-      "path": "assets/index-CjsII6hI.js",
-      "kind": "js",
-      "rawBytes": 355330,
-      "gzipBytes": 108931,
+      "path": "assets/index-D-ttl73f.css",
+      "kind": "css",
+      "rawBytes": 29511,
+      "gzipBytes": 6186,
       "tier": "initial"
     },
     {
-      "path": "assets/index-Csees78R.css",
-      "kind": "css",
-      "rawBytes": 28473,
-      "gzipBytes": 6024,
+      "path": "assets/index-Erf1EnFd.js",
+      "kind": "js",
+      "rawBytes": 358128,
+      "gzipBytes": 109525,
       "tier": "initial"
     },
     {

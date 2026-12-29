@@ -51,10 +51,10 @@ body {
 
 #app-canvas {
   display: block;
-  width: 100vw;
-  width: 100dvw;
-  height: 100vh;
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   touch-action: none;
 }
 
@@ -1696,7 +1696,7 @@ body.is-touch-ui .pause-btn kbd {
     padding: 5px 10px;
     gap: 7px;
     font-size: 10px;
-    max-width: calc(100dvw - 240px - var(--safe-left) - var(--safe-right));
+    max-width: calc(100% - 265px - var(--safe-left) - var(--safe-right));
     overflow: hidden;
   }
 
@@ -1710,7 +1710,7 @@ body.is-touch-ui .pause-btn kbd {
   }
 
   .rally-hud {
-    top: max(46px, calc(36px + var(--safe-top)));
+    top: max(58px, calc(48px + var(--safe-top)));
     right: max(12px, var(--safe-right));
     bottom: auto;
     width: 146px;
@@ -1751,12 +1751,12 @@ body.is-touch-ui .pause-btn kbd {
   }
 
   .minimap-hud {
-    top: max(46px, calc(36px + var(--safe-top)));
+    top: max(58px, calc(48px + var(--safe-top)));
     left: max(10px, var(--safe-left));
     bottom: auto;
     padding: 4px 5px 5px;
     transform-origin: top left;
-    transform: scale(0.68);
+    transform: scale(0.66);
   }
 
   .pause-card {
@@ -1775,22 +1775,73 @@ body.is-touch-ui .pause-btn kbd {
   }
 }
 
-@media (max-width: 640px) {
-  .minimap-hud {
-    transform: scale(0.56);
-  }
-
-  .rally-top-bar {
-    max-width: calc(100dvw - 120px - var(--safe-left) - var(--safe-right));
-  }
-
+/* Short landscape phones: place GAS pedal beside NITRO so it never climbs into .rally-hud */
+@media (orientation: landscape) and (max-height: 520px) {
   .touch-top-actions {
-    gap: 5px;
+    gap: 6px;
   }
 
   .touch-util-btn {
-    padding: 0 7px;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0 8px;
     font-size: 12px;
+  }
+
+  .touch-gas-btn {
+    right: max(calc(28px + clamp(84px, 18vmin, 114px)), calc(var(--safe-right) + clamp(96px, 19vmin, 126px)));
+    bottom: max(18px, var(--safe-bottom));
+    width: clamp(62px, 14vmin, 78px);
+    height: clamp(62px, 14vmin, 78px);
+  }
+
+  .touch-brake-btn.mode-buttons-offset {
+    right: max(calc(112px + clamp(84px, 18vmin, 114px)), calc(var(--safe-right) + clamp(174px, 34vmin, 212px)));
+  }
+
+  .rally-hud {
+    top: max(54px, calc(46px + var(--safe-top)));
+    padding: 6px 8px;
+  }
+
+  .minimap-hud {
+    top: max(54px, calc(46px + var(--safe-top)));
+    transform: scale(0.58);
+  }
+}
+
+/* Portrait phones: stack utility row -> sector bar -> minimap/gauges cleanly with zero overlap */
+@media (orientation: portrait) and (max-width: 720px) {
+  .touch-top-actions {
+    top: max(8px, var(--safe-top));
+    left: max(8px, var(--safe-left));
+    right: max(8px, var(--safe-right));
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .touch-util-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 42px;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+
+  .rally-top-bar {
+    top: max(58px, calc(56px + var(--safe-top)));
+    left: max(10px, var(--safe-left));
+    max-width: calc(100% - 20px - var(--safe-left) - var(--safe-right));
+  }
+
+  .minimap-hud {
+    top: max(92px, calc(90px + var(--safe-top)));
+    transform: scale(0.56);
+  }
+
+  .rally-hud {
+    top: max(92px, calc(90px + var(--safe-top)));
+    width: 140px;
   }
 }
 

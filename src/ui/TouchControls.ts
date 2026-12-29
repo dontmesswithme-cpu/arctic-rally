@@ -98,30 +98,72 @@ export class TouchControls {
   private tiltZeroDeg: number | null = null;
   private tiltSteer = 0;
   private tiltActive = false;
+  private lastScreenAngle = -1;
   private lastHudSyncMs = 0;
+
+  private getScreenAngle(): number {
+    if (typeof screen.orientation?.angle === 'number') {
+      return ((screen.orientation.angle % 360) + 360) % 360;
+    }
+    const legacy = (window as Window & { orientation?: number }).orientation;
+    if (typeof legacy === 'number') {
+      return ((legacy % 360) + 360) % 360;
+    }
+    return window.innerWidth >= window.innerHeight ? 90 : 0;
+  }
+
+  private readonly onOrientationChangeBound = (): void => {
+    const nextAngle = this.getScreenAngle();
+    if (nextAngle !== this.lastScreenAngle) {
+      this.lastScreenAngle = nextAngle;
+      this.tiltZeroDeg = null;
+      this.tiltSteer = 0;
+    }
+    // Clear held touch pointers across rotate so no thumb gets stuck steering/boosting
+    this.clearPointers();
+  };
 
   private readonly onOrientationBound = (e: DeviceOrientationEvent): void => {
     if (!this.settings.enabled || this.settings.mode !== 'tilt') return;
-    const isLandscape = window.innerWidth >= window.innerHeight;
-    // In landscape phone orientation, beta tracks left/right roll; gamma tracks forward/back.
-    // Invert sign for left-positive steering convention (+1 = left, -1 = right).
+    const angle = this.getScreenAngle();
+    if (angle !== this.lastScreenAngle) {
+      this.lastScreenAngle = angle;
+      this.tiltZeroDeg = null;
+      this.tiltSteer = 0;
+    }
+
+    const isLandscape = angle === 90 || angle === 270;
+    // W3C DeviceOrientation axes:
+    // - angle 0   (portrait):          gamma (+right / -left)
+    // - angle 180 (portrait inverted): -gamma
+    // - angle 90  (landscape CCW):     beta (+right / -left)
+    // - angle 270 (landscape CW):      -beta
     const raw = isLandscape ? (e.beta ?? 0) : (e.gamma ?? 0);
+    if (!Number.isFinite(raw)) return;
+
     if (this.tiltZeroDeg === null) {
       this.tiltZeroDeg = raw;
+      this.tiltSteer = 0;
+      return;
     }
-    const orientationAngle =
-      typeof screen.orientation?.angle === 'number' ? screen.orientation.angle : 0;
-    const flip = isLandscape && orientationAngle === 270 ? -1 : 1;
-    const delta = (raw - this.tiltZeroDeg) * flip;
+
+    // Shortest signed angle difference handles ±180° wrap discontinuities cleanly
+    const rawDiff = raw - this.tiltZeroDeg;
+    const wrapped = ((((rawDiff + 180) % 360) + 360) % 360) - 180;
+    const flip = angle === 180 || angle === 270 ? -1 : 1;
+    const delta = wrapped * flip;
+
     const deadzone = 2.8;
     const maxDeg = 26;
-    if (Math.abs(delta) <= deadzone) {
-      this.tiltSteer = 0;
-    } else {
+    let target = 0;
+    if (Math.abs(delta) > deadzone) {
       const mag = Math.min(1, (Math.abs(delta) - deadzone) / (maxDeg - deadzone));
-      // Opposite sign matches screen tilt left -> +1 steer
-      this.tiltSteer = delta > 0 ? -mag : mag;
+      // Steering convention: +1 = left, -1 = right
+      target = delta > 0 ? -mag : mag;
     }
+    // Smooth EMA kills raw accelerometer/gyro jitter
+    this.tiltSteer += (target - this.tiltSteer) * 0.28;
+    if (Math.abs(this.tiltSteer) < 0.01) this.tiltSteer = 0;
     this.syncInput();
   };
 
@@ -287,6 +329,9 @@ export class TouchControls {
     this.bindHoldTarget(this.gasBtn, this.gasPointers, 8);
 
     document.addEventListener('fullscreenchange', this.onFullscreenChangeBound);
+    window.addEventListener('orientationchange', this.onOrientationChangeBound);
+    screen.orientation?.addEventListener?.('change', this.onOrientationChangeBound);
+    this.lastScreenAngle = this.getScreenAngle();
     this.applyModeUI();
   }
 
@@ -492,6 +537,8 @@ export class TouchControls {
   dispose(): void {
     this.detachTiltListener();
     document.removeEventListener('fullscreenchange', this.onFullscreenChangeBound);
+    window.removeEventListener('orientationchange', this.onOrientationChangeBound);
+    screen.orientation?.removeEventListener?.('change', this.onOrientationChangeBound);
     this.clearPointers();
     this.root.remove();
   }
