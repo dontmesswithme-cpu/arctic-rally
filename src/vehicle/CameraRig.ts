@@ -138,15 +138,16 @@ export class CameraRig {
     }
 
     const impulseMag = isSolidHit ? 6.8 * s : 2.8 * s;
-    // Camera moves opposite/away from impact force with spring rebound (head/mount inertia feel)
-    this.posX.v += tmpLocalNormal.x * impulseMag;
+    // tmpLocalNormal.x is car-LEFT (+X), while camera local right is screen-RIGHT: negate X so hits deflect away from the wall!
+    const rightNormal = -tmpLocalNormal.x;
+    this.posX.v += rightNormal * impulseMag;
     this.posY.v += Math.min(2.2, Math.max(-2.6, tmpLocalNormal.y * impulseMag * 0.65 - 1.2 * s));
     this.posZ.v -= tmpLocalNormal.z * impulseMag * 0.85;
 
     // Rotational kick (roll away from side hit, pitch kick on head-on)
-    this.rotRoll.v += tmpLocalNormal.x * 1.45 * s;
+    this.rotRoll.v += rightNormal * 1.45 * s;
     this.rotPitch.v += tmpLocalNormal.z * 0.85 * s;
-    this.rotYaw.v -= tmpLocalNormal.x * 0.55 * s;
+    this.rotYaw.v -= rightNormal * 0.55 * s;
     if (isSolidHit) {
       this.fovSpring.v -= 18.0 * s;
     }
@@ -158,10 +159,23 @@ export class CameraRig {
     this.lastCarQuat.copy(carQuat);
     carFwd.set(0, 0, 1).applyQuaternion(carQuat).normalize();
     this.smoothedDir.copy(carFwd);
-    this.currentPos.copy(carPos).addScaledVector(carFwd, -4.5);
-    this.currentPos.y += 1.72;
-    this.currentLook.copy(carPos).addScaledVector(carFwd, 6.2);
-    this.currentLook.y += 0.86;
+    const mode = this.getMode();
+    if (mode === 'hood') {
+      localOffset.set(0, 0.96, 0.72).applyQuaternion(carQuat);
+      this.currentPos.copy(carPos).add(localOffset);
+      this.currentLook.copy(carPos).addScaledVector(carFwd, 24);
+      this.currentLook.y += 0.55;
+    } else if (mode === 'bumper') {
+      localOffset.set(0, 0.36, 2.24).applyQuaternion(carQuat);
+      this.currentPos.copy(carPos).add(localOffset);
+      this.currentLook.copy(carPos).addScaledVector(carFwd, 28);
+      this.currentLook.y += 0.25;
+    } else {
+      this.currentPos.copy(carPos).addScaledVector(carFwd, -4.5);
+      this.currentPos.y += 1.72;
+      this.currentLook.copy(carPos).addScaledVector(carFwd, 6.2);
+      this.currentLook.y += 0.86;
+    }
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);
     this.trauma = 0;
@@ -176,7 +190,7 @@ export class CameraRig {
   }
 
   update(dt: number, car: RallyCar): void {
-    const safeDt = Math.min(0.05, Math.max(0.0001, dt));
+    const safeDt = Number.isFinite(dt) ? Math.min(0.05, Math.max(0.0001, dt)) : 1 / 60;
     car.getWorldPosition(carPos);
     car.getWorldQuaternion(carQuat);
     car.getLinearVelocity(carVel);

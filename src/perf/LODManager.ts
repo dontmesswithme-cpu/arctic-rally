@@ -32,10 +32,7 @@ const MAX_DIST_BY_PREFIX: ReadonlyArray<{ prefix: string; maxDist: number }> = [
   { prefix: 'TownHVAC', maxDist: 6000 },
   { prefix: 'StreetLampHeads', maxDist: 6000 },
   { prefix: 'SnowFences', maxDist: 6000 },
-  { prefix: 'SnowFence_', maxDist: 6000 },
   { prefix: 'HazardBeacons', maxDist: 6000 },
-  { prefix: 'HazardBeacon_', maxDist: 6000 },
-  { prefix: 'FallenLog_', maxDist: 6000 },
 ];
 
 const PINE_LOD0_DIST_SQ = 2500 * 2500;

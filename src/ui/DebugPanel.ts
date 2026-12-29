@@ -401,11 +401,11 @@ export class DebugPanel {
       }
 
       if (this.callbacks.onToggleAutoDRS) {
-        let drsOn = true;
+        let drsOn = false;
         const drsBtn = document.createElement('button');
         drsBtn.type = 'button';
-        drsBtn.className = 'debug-btn is-active';
-        drsBtn.textContent = 'Auto Dynamic Res: ON';
+        drsBtn.className = 'debug-btn';
+        drsBtn.textContent = 'Auto Dynamic Res: OFF';
         drsBtn.addEventListener('click', () => {
           drsOn = !drsOn;
           const info = this.callbacks.onToggleAutoDRS?.(drsOn) ?? '';

@@ -54,12 +54,13 @@ const MOTION_BLUR_FRAG = /* glsl */ `
   vec2 mbComputeVelocity(vec2 uv, float rawDepth) {
     vec4 ndcCurr = vec4(uv * 2.0 - 1.0, rawDepth * 2.0 - 1.0, 1.0);
     vec4 worldPos = uInvCurrViewProj * ndcCurr;
-    float invW = 1.0 / max(abs(worldPos.w), 0.00001);
-    worldPos.xyz *= invW * sign(worldPos.w);
+    if (abs(worldPos.w) < 0.00001) return vec2(0.0);
+    worldPos.xyz /= worldPos.w;
     worldPos.w = 1.0;
 
     vec4 clipPrev = uPrevViewProj * worldPos;
-    vec2 ndcPrev = clipPrev.xy / max(abs(clipPrev.w), 0.00001);
+    if (clipPrev.w <= 0.001) return vec2(0.0);
+    vec2 ndcPrev = clipPrev.xy / clipPrev.w;
     vec2 vel = (ndcCurr.xy - ndcPrev) * 0.5 * uShutterScale * uBlurStrength;
     return vel;
   }

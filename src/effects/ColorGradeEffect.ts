@@ -43,7 +43,7 @@ const COLOR_GRADE_FRAG = /* glsl */ `
 
     // 5. Subtle cinematic lens vignette framing the stage
     vec2 centered = (uv - 0.5) * vec2(1.16, 1.0);
-    float vig = smoothstep(0.95, 0.36, length(centered));
+    float vig = 1.0 - smoothstep(0.36, 0.95, length(centered));
     color *= mix(0.88, 1.0, vig);
 
     outputColor = vec4(color, inputColor.a);

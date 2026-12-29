@@ -265,7 +265,8 @@ export class PathTracedPhotoMode {
       }
 
       if (obj instanceof THREE.Mesh) {
-        // Skip transparent decals, boost preview cones, contact shadow planes, and sky/additive FX
+        // Skip BatchedMesh raw packed buffers (CarBatch_*), transparent decals, boost cones, and additive FX
+        if (obj instanceof THREE.BatchedMesh || obj.name.startsWith('CarBatch_')) return;
         const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
         if (!srcMat) return;
         if (srcMat.blending === THREE.AdditiveBlending) return;

@@ -219,9 +219,12 @@ export class MinimapHUD {
     this.accumMs = 0;
 
     if (bestLapSec !== null) {
-      const bm = Math.floor(bestLapSec / 60);
-      const bs = bestLapSec - bm * 60;
-      this.lapLabel.textContent = `LAP ${lap} · BEST ${String(bm).padStart(2, '0')}:${bs.toFixed(1).padStart(4, '0')}`;
+      const totalTenths = Math.round(Math.max(0, bestLapSec) * 10);
+      const bm = Math.floor(totalTenths / 600);
+      const rem = totalTenths - bm * 600;
+      const bs = Math.floor(rem / 10);
+      const bt = rem % 10;
+      this.lapLabel.textContent = `LAP ${lap} · BEST ${String(bm).padStart(2, '0')}:${String(bs).padStart(2, '0')}.${bt}`;
     } else {
       this.lapLabel.textContent = `LAP ${lap}`;
     }

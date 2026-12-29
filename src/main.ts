@@ -515,22 +515,23 @@ async function boot(): Promise<void> {
       }
       car.getWorldPosition(carWorldPos);
       sectorOcclusion?.update(currentProgressS);
+      csm.update(carWorldPos, renderer.camera, ShaderUniformBus.uCSMEnabled.value >= 0.5);
       occlusionCuller?.update(renderer.camera);
       lodManager?.update(carWorldPos, renderer.camera.position);
       skylineReport.update(renderer.camera.position);
       octaImpostors?.update(renderer.camera.position);
       billboardStack?.update(renderer.camera.position);
       tireTracks.update(renderer.webgl, car);
-      csm.update(carWorldPos, renderer.camera, ShaderUniformBus.uCSMEnabled.value >= 0.5);
       aoSystem.update(car, sampleGroundY);
     },
     onSyncVisuals: (alpha, frameDt) => {
       if (engine.isPaused()) return;
       car.syncVisuals(alpha);
+      cameraRig.update(frameDt, car);
+      renderer.camera.updateMatrixWorld();
       plasmaExhaust.update(frameDt, car, renderer.camera);
       particles.update(frameDt, car);
       debrisPool.update(frameDt);
-      cameraRig.update(frameDt, car);
       motionBlur.updateFromCar(frameDt, car, renderer.camera);
       sunFlare.updateFromSun(frameDt, eveningHdri.sunDirection, renderer.camera);
       drs.update(frameDt);
@@ -600,6 +601,8 @@ async function boot(): Promise<void> {
     onSuspendGameplay: (suspended) => {
       engine.setPaused(suspended);
       engine.setRenderSuspended(suspended);
+      audioBus.setPaused(suspended);
+      input.clear();
     },
     onStatusChange: (active) => {
       debugPanelRef?.setPhotoModeActive(active);

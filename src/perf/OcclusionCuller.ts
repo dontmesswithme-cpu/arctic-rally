@@ -118,10 +118,6 @@ export class OcclusionCuller {
   update(camera: THREE.Camera): OcclusionCullStats {
     const items = this.bvh.items;
     if (!this.enabled || items.length === 0) {
-      for (let i = 0; i < items.length; i++) {
-        const obj = items[i].obj;
-        if (obj) obj.visible = true;
-      }
       this.stats.visibleItems = items.length;
       this.stats.frustumCulled = 0;
       this.stats.hiZCulled = 0;

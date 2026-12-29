@@ -369,7 +369,18 @@ export function buildBillboardStack(
   const tmpScale = new THREE.Vector3();
 
   scene.traverse((obj) => {
-    if (obj instanceof THREE.InstancedMesh && obj.name.startsWith('PineCrowns') && !obj.name.includes('LOD1')) {
+    if (!(obj instanceof THREE.InstancedMesh)) return;
+    if (obj.name.startsWith('PineHero_') && obj.name.endsWith('_0')) {
+      for (let i = 0; i < obj.count; i++) {
+        obj.getMatrixAt(i, tmpM);
+        tmpM.decompose(tmpPos, tmpQuat, tmpScale);
+        tmpPos.y += 5.5 * tmpScale.y;
+        tmpM.compose(tmpPos, tmpQuat, tmpScale);
+        pineMatsList.push(tmpM.clone());
+      }
+      return;
+    }
+    if (obj.name.startsWith('PineCrowns') && !obj.name.includes('LOD1')) {
       for (let i = 0; i < obj.count; i++) {
         obj.getMatrixAt(i, tmpM);
         tmpM.decompose(tmpPos, tmpQuat, tmpScale);
@@ -422,9 +433,12 @@ export function buildBillboardStack(
   // --- TIER 3b: Classic Camera-Facing Additive Light Halo Billboards (Beacons & Streetlamps) ---
   const haloMats: THREE.Matrix4[] = [];
   scene.traverse((obj) => {
+    if (!(obj instanceof THREE.InstancedMesh)) return;
     if (
-      obj instanceof THREE.InstancedMesh &&
-      (obj.name.startsWith('HazardBeacons') || obj.name.startsWith('StreetLampHeads'))
+      obj.name.startsWith('HazardBeacons') ||
+      obj.name.startsWith('StreetLampHeads') ||
+      (obj.name.startsWith('HazardBeacon_') && obj.name.endsWith('_0')) ||
+      (obj.name.startsWith('StreetLamp_') && obj.name.endsWith('_0'))
     ) {
       for (let i = 0; i < obj.count; i++) {
         obj.getMatrixAt(i, tmpM);

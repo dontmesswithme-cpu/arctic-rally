@@ -80,7 +80,7 @@ export class PostProcessingPipeline {
   /** Rebuilds the single merged final EffectPass with extra effects before Bloom, ToneMapping & ColorGrade. */
   setFinalEffects(effects: Effect[]): void {
     this.composer.removePass(this.finalEffectPass);
-    this.finalEffectPass.dispose();
+    // Do NOT call finalEffectPass.dispose() here — it would dispose reused bloom/toneMapping/colorGrade effects!
     this.finalEffectPass = new EffectPass(
       this.camera,
       ...effects,
@@ -92,7 +92,7 @@ export class PostProcessingPipeline {
   }
 
   setSize(width: number, height: number): void {
-    this.composer.setSize(width, height, false);
+    this.composer.setSize(Math.max(1, width), Math.max(1, height), false);
   }
 
   render(deltaTime: number): void {

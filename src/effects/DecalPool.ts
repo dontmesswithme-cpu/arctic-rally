@@ -208,9 +208,23 @@ export class DecalPool {
     length = 1.15,
     width = 0.36,
   ): void {
+    // Skid texture tread & fade run along local Y (V), so pass a perpendicular right vector as X hint!
     const slot = this.skidCursor % MAX_SKIDS;
     this.skidCursor++;
-    this.writeAlignedQuad(this.skidMesh, slot, MAX_SKIDS, point, normal, forwardDir, length, width, 0.025);
+    tmpBasisZ.copy(normal).normalize();
+    tmpBasisY.copy(forwardDir);
+    tmpBasisY.addScaledVector(tmpBasisZ, -tmpBasisY.dot(tmpBasisZ));
+    if (tmpBasisY.lengthSq() < 0.0001) tmpBasisY.set(0, 0, 1);
+    tmpBasisY.normalize();
+    tmpBasisX.crossVectors(tmpBasisY, tmpBasisZ).normalize();
+    tmpBasisMat.makeBasis(tmpBasisX, tmpBasisY, tmpBasisZ);
+    tmpQuat.setFromRotationMatrix(tmpBasisMat);
+    tmpPos.copy(point).addScaledVector(tmpBasisZ, 0.025);
+    tmpScale.set(width, length, 1);
+    tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+    this.skidMesh.setMatrixAt(slot, tmpMat);
+    if (this.skidMesh.count < MAX_SKIDS) this.skidMesh.count = Math.min(MAX_SKIDS, slot + 1);
+    this.skidMesh.instanceMatrix.needsUpdate = true;
   }
 
   clear(): void {

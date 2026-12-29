@@ -91,6 +91,18 @@ export function runFrustumAudit(scene: THREE.Scene): FrustumAuditReport {
     inst.frustumCulled = true;
     report.recomputedInstancedBounds++;
 
+    const instName = inst.name || '';
+    const isDynamicOrOwned =
+      instName.startsWith('PineHero_') ||
+      instName.startsWith('SnowClump_') ||
+      instName.startsWith('SnowFence_') ||
+      instName.startsWith('HazardBeacon_') ||
+      instName.startsWith('FallenLog_') ||
+      instName.startsWith('PineOctahedral') ||
+      instName.startsWith('Tier3_') ||
+      instName.startsWith('DecalPool_');
+    if (isDynamicOrOwned) continue;
+
     const parent = inst.parent;
     const bb = inst.boundingBox;
     if (!parent || !bb || inst.count < SPLIT_MIN_INSTANCES) continue;
@@ -120,9 +132,15 @@ export function runFrustumAudit(scene: THREE.Scene): FrustumAuditReport {
       const indices = activeBuckets[bi];
       const cluster = new THREE.InstancedMesh(inst.geometry, inst.material, indices.length);
       cluster.name = `${inst.name || 'Instanced'}_Cluster_${bi}`;
+      cluster.position.copy(inst.position);
+      cluster.quaternion.copy(inst.quaternion);
+      cluster.scale.copy(inst.scale);
+      cluster.layers.mask = inst.layers.mask;
+      cluster.visible = inst.visible;
       cluster.castShadow = inst.castShadow;
       cluster.receiveShadow = inst.receiveShadow;
       cluster.renderOrder = inst.renderOrder;
+      cluster.customDepthMaterial = inst.customDepthMaterial;
       cluster.frustumCulled = true;
 
       for (let j = 0; j < indices.length; j++) {

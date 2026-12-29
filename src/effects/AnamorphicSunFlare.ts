@@ -56,8 +56,8 @@ const SUN_FLARE_FRAG = /* glsl */ `
     vec2 axis = vec2(0.5, 0.5) - uSunUv;
     vec2 g1 = (uv - (vec2(0.5, 0.5) + axis * 0.42)) * vec2(uAspect, 1.0);
     vec2 g2 = (uv - (vec2(0.5, 0.5) + axis * 0.88)) * vec2(uAspect, 1.0);
-    float ghost1 = smoothstep(0.09, 0.0, length(g1)) * 0.055;
-    float ghost2 = smoothstep(0.055, 0.0, length(g2)) * 0.045;
+    float ghost1 = (1.0 - smoothstep(0.0, 0.09, length(g1))) * 0.055;
+    float ghost2 = (1.0 - smoothstep(0.0, 0.055, length(g2))) * 0.045;
 
     vec3 flare =
       vec3(1.00, 0.72, 0.44) * (halo + streak) +
@@ -121,18 +121,19 @@ export class AnamorphicSunFlareEffect extends Effect {
 
     const sx = tmpSunProj.x * 0.5 + 0.5;
     const sy = tmpSunProj.y * 0.5 + 0.5;
-    const inFront = tmpSunProj.z >= -1.0 && tmpSunProj.z <= 1.0;
+    const finiteUv = Number.isFinite(sx) && Number.isFinite(sy);
+    const inFront = finiteUv && tmpSunProj.z >= -1.0 && tmpSunProj.z <= 1.0;
 
     // Fade smoothly when sun approaches/leaves screen edges
-    const edgeX = 1.0 - THREE.MathUtils.smoothstep(Math.abs(sx - 0.5), 0.36, 0.62);
-    const edgeY = 1.0 - THREE.MathUtils.smoothstep(Math.abs(sy - 0.5), 0.36, 0.62);
+    const edgeX = finiteUv ? 1.0 - THREE.MathUtils.smoothstep(Math.abs(sx - 0.5), 0.36, 0.62) : 0.0;
+    const edgeY = finiteUv ? 1.0 - THREE.MathUtils.smoothstep(Math.abs(sy - 0.5), 0.36, 0.62) : 0.0;
     const targetVis = inFront ? edgeX * edgeY : 0.0;
 
     const k = 1.0 - Math.exp(-10.0 * Math.max(0.001, dt));
     this.smoothVis += (targetVis - this.smoothVis) * k;
 
     const uvU = this.uniforms.get('uSunUv')?.value as THREE.Vector2 | undefined;
-    if (uvU) uvU.set(sx, sy);
+    if (uvU && finiteUv) uvU.set(sx, sy);
     const visU = this.uniforms.get('uSunVisibility');
     if (visU) visU.value = this.smoothVis;
     const aspectU = this.uniforms.get('uAspect');

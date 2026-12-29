@@ -84,12 +84,12 @@ export class SectorOcclusion {
 
           const maxWorldDist = inTunnelCell
             ? isTunnelObj
-              ? 3400
-              : 2600
+              ? 1800
+              : 1100
             : inTownCell
-              ? 4100
-              : 5250;
-          const maxDeltaS = 0.5;
+              ? 2200
+              : 3200;
+          const maxDeltaS = inTunnelCell ? 0.18 : inTownCell ? 0.24 : 0.30;
 
           const distXZ = Math.hypot(this.tmpCenter.x - cellPos.x, this.tmpCenter.z - cellPos.z) - radius;
           const rawDelta = Math.abs(objS - cellS);

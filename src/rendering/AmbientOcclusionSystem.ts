@@ -162,9 +162,9 @@ export class AmbientOcclusionSystem {
 
     this.carDecal.rotation.order = 'YXZ';
     this.carDecal.rotation.set(
-      THREE.MathUtils.clamp(-fwdSlope * 0.95, -0.45, 0.45),
+      THREE.MathUtils.clamp(fwdSlope * 0.95, -0.45, 0.45),
       tmpEuler.y,
-      THREE.MathUtils.clamp(rightSlope * 0.95, -0.45, 0.45),
+      THREE.MathUtils.clamp(-rightSlope * 0.95, -0.45, 0.45),
     );
 
     const spread = 1.0 + clearance * 0.24;

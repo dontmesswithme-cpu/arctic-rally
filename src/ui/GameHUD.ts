@@ -151,9 +151,12 @@ export class GameHUD {
       this.progressEl.textContent = `${(info.progressS * lenKm).toFixed(2)} / ${lenKm.toFixed(2)} km`;
     }
 
-    const mins = Math.floor(info.stageTimeSec / 60);
-    const secs = info.stageTimeSec - mins * 60;
-    this.timerEl.textContent = `${String(mins).padStart(2, '0')}:${secs.toFixed(1).padStart(4, '0')}`;
+    const totalTenths = Math.round(Math.max(0, info.stageTimeSec) * 10);
+    const mins = Math.floor(totalTenths / 600);
+    const remTenths = totalTenths - mins * 600;
+    const secs = Math.floor(remTenths / 10);
+    const tenths = remTenths % 10;
+    this.timerEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
   }
 
   dispose(): void {

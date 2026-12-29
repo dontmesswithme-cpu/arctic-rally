@@ -400,6 +400,7 @@ export class TireTrackSystem {
            }
 
            // 12-step Parallax Occlusion Mapping (POM) for ultra-crisp carved tire trenches in snow
+           // uTrackTex.r stores depression depth (0 = untouched flat snow, 1 = deepest carved rut)
            vec2 ttPomUv(vec2 baseUv, vec3 worldPos) {
              vec3 vDir = normalize(cameraPosition - worldPos);
              vec2 stepUv = -vDir.xz * (0.0020 / max(0.28, vDir.y + 0.18));
@@ -407,8 +408,8 @@ export class TireTrackSystem {
              float curDepth = 0.0;
              vec2 curUv = baseUv;
              for (int i = 0; i < 12; i++) {
-               float h = 1.0 - texture2D(uTrackTex, clamp(curUv, 0.002, 0.998)).r;
-               if (curDepth >= h) break;
+               float rutDepth = texture2D(uTrackTex, clamp(curUv, 0.002, 0.998)).r;
+               if (curDepth >= rutDepth) break;
                curUv += stepUv;
                curDepth += layerDepth;
              }

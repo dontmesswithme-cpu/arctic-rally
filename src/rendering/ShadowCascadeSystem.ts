@@ -97,9 +97,9 @@ export class ShadowCascadeSystem {
     if (lightRight.lengthSq() < 0.001) lightRight.set(1, 0, 0);
     lightUp.crossVectors(this.sunDir, lightRight).normalize();
 
-    // Configure renderer for PCFSoftShadowMap with manual tiered cascade caching
+    // Configure renderer for PCFShadowMap (PCFSoftShadowMap removed in Three.js r187)
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
 
     for (const cfg of DEFAULT_CASCADES) {

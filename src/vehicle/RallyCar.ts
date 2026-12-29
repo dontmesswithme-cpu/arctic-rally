@@ -229,10 +229,10 @@ export class RallyCar implements VehicleInterface {
     jolt.registry.trackRefTarget(chassisShape, false);
     jolt.registry.trackRefTarget(shiftedHull, false);
 
-    // Build VehicleConstraintSettings
+    // Build VehicleConstraintSettings (use .Set on embedded Vec3s to avoid 22 WASM heap leaks!)
     const vcSettings = new Jolt.VehicleConstraintSettings();
-    vcSettings.mUp = new Jolt.Vec3(0, 1, 0);
-    vcSettings.mForward = new Jolt.Vec3(0, 0, 1);
+    vcSettings.mUp.Set(0, 1, 0);
+    vcSettings.mForward.Set(0, 0, 1);
     vcSettings.mMaxPitchRollAngle = Math.PI * 0.42;
 
     const wheelArray = vcSettings.mWheels;
@@ -240,11 +240,11 @@ export class RallyCar implements VehicleInterface {
       const wp = WHEEL_POSITIONS[i];
       const isFront = i < 2;
       const ws = new Jolt.WheelSettingsWV();
-      ws.mPosition = new Jolt.Vec3(wp.x, wp.y, wp.z);
-      ws.mSuspensionDirection = new Jolt.Vec3(0, -1, 0);
-      ws.mSteeringAxis = new Jolt.Vec3(0, 1, 0);
-      ws.mWheelUp = new Jolt.Vec3(0, 1, 0);
-      ws.mWheelForward = new Jolt.Vec3(0, 0, 1);
+      ws.mPosition.Set(wp.x, wp.y, wp.z);
+      ws.mSuspensionDirection.Set(0, -1, 0);
+      ws.mSteeringAxis.Set(0, 1, 0);
+      ws.mWheelUp.Set(0, 1, 0);
+      ws.mWheelForward.Set(0, 0, 1);
 
       ws.mRadius = 0.34;
       ws.mWidth = 0.24;
@@ -302,13 +302,14 @@ export class RallyCar implements VehicleInterface {
     eng.mMaxTorque = BASE_MAX_TORQUE;
     eng.mInertia = 0.25;
     eng.mAngularDamping = 0.32;
+    // Jolt expects normalized RPM in [0, 1] (rpm / mMaxRPM), NOT raw RPM!
     eng.mNormalizedTorque.Clear();
-    eng.mNormalizedTorque.AddPoint(1000, 0.65);
-    eng.mNormalizedTorque.AddPoint(2600, 0.86);
-    eng.mNormalizedTorque.AddPoint(4800, 1.0);
-    eng.mNormalizedTorque.AddPoint(6800, 0.92);
-    eng.mNormalizedTorque.AddPoint(7800, 0.72);
-    eng.mNormalizedTorque.AddPoint(8800, 0.62);
+    eng.mNormalizedTorque.AddPoint(0.0, 0.65);
+    eng.mNormalizedTorque.AddPoint(0.32, 0.86);
+    eng.mNormalizedTorque.AddPoint(0.58, 1.0);
+    eng.mNormalizedTorque.AddPoint(0.83, 0.92);
+    eng.mNormalizedTorque.AddPoint(0.95, 0.72);
+    eng.mNormalizedTorque.AddPoint(1.0, 0.62);
 
     const trans = ctrlSettings.mTransmission;
     trans.mMode = Jolt.ETransmissionMode_Auto;
@@ -535,6 +536,27 @@ export class RallyCar implements VehicleInterface {
     }
 
     this.boost.reset();
+    const eng = this.controller.GetEngine();
+    eng.mMaxTorque = BASE_MAX_TORQUE;
+    eng.mMaxRPM = BASE_MAX_RPM;
+    eng.SetCurrentRPM(eng.mMinRPM);
+    this.controller.GetTransmission().Set(0, 0);
+    this.controller.SetDriverInput(0, 0, 0, 0);
+    this.lastGear = 1;
+    this.contactQueueCount = 0;
+    this.lastInput.throttle = 0;
+    this.lastInput.brake = 0;
+    this.lastInput.steer = 0;
+    this.lastInput.handbrake = false;
+    this.lastInput.boost = false;
+    this.telemetry.speedKmh = 0;
+    this.telemetry.rpm = eng.mMinRPM;
+    this.telemetry.gear = 1;
+    this.telemetry.driftAngleDeg = 0;
+    this.telemetry.heat = 0;
+    this.telemetry.isBoosting = false;
+    this.telemetry.isOverheated = false;
+    this.telemetry.airborne = false;
     this.smoothedSteer = 0;
     this.isDrifting = false;
     this.driftDir = 0;
@@ -696,7 +718,8 @@ export class RallyCar implements VehicleInterface {
     const maxStep = (isReturning ? 11.0 : 8.5) * dt;
     this.smoothedSteer += Math.max(-maxStep, Math.min(maxStep, steerDelta));
 
-    // Asphalt 8 Brake-to-Drift / Handbrake-to-Drift state machine
+    // Asphalt 8 Brake-to-Drift / Handbrake-to-Drift state machine (FORWARD motion only — never triggers in reverse!)
+    const forwardKmh = forwardSpeed * 3.6;
     const brakeHeld = this.lastInput.brake > 0.25;
     const handbrakeHeld = this.lastInput.handbrake;
     const boostCancels = boostState.isBoosting && Math.abs(rawSteer) < 0.25;
@@ -704,13 +727,13 @@ export class RallyCar implements VehicleInterface {
       !this.isDrifting &&
       groundedCount >= 2 &&
       Math.abs(rawSteer) > 0.25 &&
-      ((brakeHeld && speedKmh > 42) || (handbrakeHeld && speedKmh > 28))
+      ((brakeHeld && forwardKmh > 42) || (handbrakeHeld && forwardKmh > 28))
     ) {
       this.isDrifting = true;
       this.driftDir = Math.sign(rawSteer);
     } else if (
       this.isDrifting &&
-      (speedKmh < 22 ||
+      (forwardKmh < 22 ||
         groundedCount === 0 ||
         boostCancels ||
         (!brakeHeld && !handbrakeHeld && Math.abs(rawSteer) < 0.15))
@@ -723,36 +746,36 @@ export class RallyCar implements VehicleInterface {
     }
 
     let driftAngleDeg = 0;
-    const slipRad = speedKmh > 12 ? Math.atan2(lateralSpeed, Math.max(2, Math.abs(forwardSpeed))) : 0;
+    const slipRad = forwardKmh > 12 ? Math.atan2(lateralSpeed, Math.max(2, forwardSpeed)) : 0;
     driftAngleDeg = THREE.MathUtils.radToDeg(slipRad);
 
-    // Subtle counter-steer stabilization so the car feels glued on straights and controllable in slides
+    // Counter-steer stabilization: tmpRight (+X) is car-LEFT, yawing left gives slipRad < 0,
+    // Jolt SetDriverInput uses +1 = RIGHT, so counter-steer sign is -slipRad!
     let assistSteer = 0;
-    if (this.steeringAssistEnabled && groundedCount >= 2 && speedKmh > 18) {
+    if (this.steeringAssistEnabled && groundedCount >= 2 && forwardKmh > 18) {
       if (this.isDrifting) {
-        assistSteer = THREE.MathUtils.clamp(slipRad * 0.16, -0.18, 0.18);
+        assistSteer = THREE.MathUtils.clamp(-slipRad * 0.16, -0.18, 0.18);
       } else if (Math.abs(slipRad) > 0.08) {
-        assistSteer = THREE.MathUtils.clamp(slipRad * 0.42, -0.34, 0.34);
+        assistSteer = THREE.MathUtils.clamp(-slipRad * 0.42, -0.34, 0.34);
       }
     }
 
     const finalRight = THREE.MathUtils.clamp(this.smoothedSteer + assistSteer, -1, 1);
 
-    // Handle forward / reverse with clean speed-gated hysteresis on W / S
-    // (When brake-to-drifting at speed, keep forward drive engaged so Asphalt 8 drifts carry speed!)
+    // Handle forward / reverse with clean speed-gated hysteresis on W / S (no dead-band!)
     let fwdInput = this.lastInput.throttle * boostState.throttleCap;
     let brakeInput = this.lastInput.brake;
     if (this.isDrifting) {
       fwdInput = Math.max(fwdInput, 0.85 * boostState.throttleCap);
       brakeInput = 0;
     } else if (brakeInput > 0.1) {
-      if (forwardSpeed > 1.5) {
+      if (forwardSpeed > 0.8) {
         fwdInput = 0; // Service brake while moving forward
-      } else if (forwardSpeed < 0.5) {
+      } else {
         fwdInput = -brakeInput; // Engage Reverse once stopped / rolling slowly
         brakeInput = 0;
       }
-    } else if (fwdInput > 0.1 && forwardSpeed < -1.5) {
+    } else if (fwdInput > 0.1 && forwardSpeed < -1.2) {
       brakeInput = fwdInput; // Brake before shifting forward
       fwdInput = 0;
     }
@@ -875,7 +898,7 @@ export class RallyCar implements VehicleInterface {
 
         // AAA collision knockback: real lever-arm impulse (r x J) using Jolt AddImpulse(J, point)
         // Gives authentic nose deflection & chassis roll away from the obstacle without flipping or dead-stopping.
-        const mass = 1280; // Match chassis mMass
+        const mass = 1380; // Match chassis mMass
         const stiffness =
           c.material === 'metal' || c.material === 'concrete'
             ? 0.34

@@ -233,8 +233,8 @@ export class StageSplines {
   private insertCell(x: number, z: number, segIdx: number): void {
     const cx = Math.floor(x / CELL_SIZE);
     const cz = Math.floor(z / CELL_SIZE);
-    for (let dx = -3; dx <= 3; dx++) {
-      for (let dz = -3; dz <= 3; dz++) {
+    for (let dx = -4; dx <= 4; dx++) {
+      for (let dz = -4; dz <= 4; dz++) {
         const key = `${cx + dx},${cz + dz}`;
         let list = this.spatialGrid.get(key);
         if (!list) {
@@ -264,7 +264,7 @@ export class StageSplines {
   }
 
   /**
-   * Smooth segment-projected spatial query with gentle inward corner banking (camber)
+   * Smooth segment-projected spatial query with genuine IN-CAMBER corner banking
    * and seamless s=0.999 -> s=0.000 wrap interpolation across Start/Finish.
    */
   query(x: number, z: number): TrackQueryResult {
@@ -301,7 +301,7 @@ export class StageSplines {
     }
 
     if (bestSegIdx < 0) {
-      for (let i = 0; i < this.segments.length; i += 2) {
+      for (let i = 0; i < this.segments.length; i++) {
         evalSeg(i);
       }
     }
@@ -324,7 +324,9 @@ export class StageSplines {
     const nearest = bestT < 0.5 ? a : b;
     const dist = Math.sqrt(bestDistSq);
 
-    // Subtle inward corner banking (camber): keeps outside slightly higher than inside on curves
+    // Proper inward corner banking (camber):
+    // n = (-tz, tx) points toward the INSIDE of a right turn (crossY > 0 -> bankAngle > 0),
+    // so negating signedLat raises the OUTSIDE edge and drops the INSIDE edge!
     const px = a.x + (b.x - a.x) * bestT;
     const pz = a.z + (b.z - a.z) * bestT;
     const nx = -a.tz;
@@ -333,7 +335,7 @@ export class StageSplines {
     const bankAngle = a.bankRad + (b.bankRad - a.bankRad) * bestT;
     const hw = a.width + (b.width - a.width) * bestT;
     const clampedLat = THREE.MathUtils.clamp(signedLat, -hw * 1.15, hw * 1.15);
-    const bankOffsetY = clampedLat * Math.sin(bankAngle);
+    const bankOffsetY = -clampedLat * Math.sin(bankAngle);
 
     // Wrap-safe interpolation of progress s across the Start/Finish seam (e.g. 0.998 -> 0.000)
     let ds = b.s - a.s;
@@ -348,7 +350,7 @@ export class StageSplines {
       s: sInterp,
       surfaceId: nearest.surfaceId,
       branchId: nearest.branchId,
-      isOutsideCurve: THREE.MathUtils.clamp(Math.sign(bankAngle) * (signedLat / Math.max(1, hw)), 0, 1),
+      isOutsideCurve: THREE.MathUtils.clamp(-Math.sign(bankAngle) * (signedLat / Math.max(1, hw)), 0, 1),
     };
   }
 

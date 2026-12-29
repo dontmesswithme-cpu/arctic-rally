@@ -207,13 +207,16 @@ export class JoltManager {
     bcs.mRestitution = restitution;
 
     const body = bodyInterface.CreateBody(bcs);
-    const bodyId = body.GetID();
-    bodyInterface.AddBody(bodyId, Jolt.EActivation_DontActivate);
-    this.bodyMaterials.set(bodyId.GetIndexAndSequenceNumber(), material);
-
     Jolt.destroy(bcs);
     Jolt.destroy(pos);
     if (rotation) Jolt.destroy(rot);
+    if (!body) {
+      shape.Release();
+      throw new Error('Jolt CreateBody returned null (mMaxBodies exceeded)');
+    }
+    const bodyId = body.GetID();
+    bodyInterface.AddBody(bodyId, Jolt.EActivation_DontActivate);
+    this.bodyMaterials.set(bodyId.GetIndexAndSequenceNumber(), material);
 
     this.registry.trackBody(bodyId);
     this.registry.trackRefTarget(shape, false);
@@ -252,12 +255,15 @@ export class JoltManager {
     bcs.mRestitution = restitution;
 
     const body = bodyInterface.CreateBody(bcs);
+    Jolt.destroy(bcs);
+    Jolt.destroy(pos);
+    if (!body) {
+      shape.Release();
+      throw new Error('Jolt CreateBody returned null (mMaxBodies exceeded)');
+    }
     const bodyId = body.GetID();
     bodyInterface.AddBody(bodyId, Jolt.EActivation_Activate);
     this.bodyMaterials.set(bodyId.GetIndexAndSequenceNumber(), material);
-
-    Jolt.destroy(bcs);
-    Jolt.destroy(pos);
 
     this.registry.trackBody(bodyId);
     this.registry.trackRefTarget(shape, false);
@@ -269,10 +275,8 @@ export class JoltManager {
     if (this.disposed) return;
     this.disposed = true;
     this.registry.disposeAll();
+    // JoltInterface destructor already frees objectVsBpFilter, bpLayerInterface, and objectLayerPairFilter.
     this.Jolt.destroy(this.joltInterface);
     this.Jolt.destroy(this.settings);
-    this.Jolt.destroy(this.objectVsBpFilter);
-    this.Jolt.destroy(this.bpLayerInterface);
-    this.Jolt.destroy(this.objectLayerPairFilter);
   }
 }

@@ -75,11 +75,16 @@ function serveFile(req, res, filePath, urlPath, status = 200) {
       return;
     }
     const stream = fs.createReadStream(filePath);
+    res.on('close', () => {
+      if (!stream.destroyed) stream.destroy();
+    });
     stream.on('error', () => {
       if (!res.headersSent) {
-        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+        res.end('Internal Server Error');
+      } else {
+        res.destroy();
       }
-      res.end('Internal Server Error');
     });
     stream.pipe(res);
   });
@@ -117,9 +122,11 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  const normalizedUrlPath = '/' + path.relative(DIST_DIR, resolved).split(path.sep).join('/');
+
   fs.stat(resolved, (err, stat) => {
     if (!err && stat.isFile()) {
-      serveFile(req, res, resolved, pathname);
+      serveFile(req, res, resolved, normalizedUrlPath);
       return;
     }
     if (!path.extname(pathname)) {

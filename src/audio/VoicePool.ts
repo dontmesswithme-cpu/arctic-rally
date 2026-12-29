@@ -28,18 +28,18 @@ export class VoicePool {
     let bestIdx = -1;
     let oldestTime = Infinity;
 
+    let freeIdx = -1;
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i];
       if (now >= s.activeUntil) {
         s.stopFn = null;
-        if (bestIdx === -1) bestIdx = i;
+        if (freeIdx === -1) freeIdx = i;
       } else if (s.priority <= priority && s.startedAt < oldestTime) {
         oldestTime = s.startedAt;
-        if (bestIdx === -1 || now < this.slots[bestIdx].activeUntil) {
-          bestIdx = i;
-        }
+        bestIdx = i;
       }
     }
+    if (freeIdx !== -1) bestIdx = freeIdx;
 
     if (bestIdx === -1) return null;
 

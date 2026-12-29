@@ -69,6 +69,7 @@ function createPinePrototype(): { group: THREE.Group; dispose(): void } {
     },
   };
 }
+void createBoulderPrototype;
 
 /** Builds a faceted alpine boulder prototype with snow-capped top for octahedral baking. */
 function createBoulderPrototype(): { group: THREE.Group; dispose(): void } {
@@ -447,15 +448,8 @@ export function buildOctahedralImpostors(
   }
   disposables.push(atlas);
 
-  let boulderAtlas: { albedoTex: THREE.Texture; normalTex: THREE.Texture; dispose(): void };
-  if (realBoulderProto) {
-    boulderAtlas = bakeOctahedralAtlases(renderer, realBoulderProto, 2.4, 1.0);
-  } else {
-    const boulderProto = createBoulderPrototype();
-    boulderAtlas = bakeOctahedralAtlases(renderer, boulderProto.group, 2.2, 0.9);
-    boulderProto.dispose();
-  }
-  disposables.push(boulderAtlas);
+  // Unused boulderAtlas removed (saves 128 full render passes + 2x1024x1024 RTs on boot!)
+  void realBoulderProto;
 
   if (pineMatrices.length > 0) {
     srcCount = pineMatrices.length;
@@ -483,10 +477,10 @@ export function buildOctahedralImpostors(
         uAmbientColor: { value: new THREE.Color(0x526b8c) },
         uFogColor: { value: new THREE.Color(fogColor) },
         uFogDensity: { value: fogDensity },
-        uFadeInStart: { value: 72.0 },
-        uFadeInEnd: { value: 88.0 },
-        uFadeOutStart: { value: 255.0 },
-        uFadeOutEnd: { value: 285.0 },
+        uFadeInStart: { value: 350.0 },
+        uFadeInEnd: { value: 420.0 },
+        uFadeOutStart: { value: 1280.0 },
+        uFadeOutEnd: { value: 1450.0 },
       },
       side: THREE.DoubleSide,
     });

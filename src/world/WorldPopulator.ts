@@ -399,7 +399,9 @@ export function populateAlpineWorld(
   const beaconMats: THREE.Matrix4[] = [];
   const useStreetKit = Boolean(kits?.street.barrier || kits?.street.snowFence || kits?.street.beacon);
 
+  let propStep = 0;
   for (let i = 8; i < 450; i += 6) {
+    propStep++;
     const s = i / 460;
     const p = splines.getPointAtS(s);
     const t = splines.mainCurve.getTangentAt(s);
@@ -408,11 +410,15 @@ export function populateAlpineWorld(
     const nx = -t.z / lenXZ;
     const nz = t.x / lenXZ;
     const offset = s > 0.6 && s < 0.78 ? 22 : 12.2;
+    const inTunnelBore = s > 0.44 && s < 0.56;
 
     for (const side of [-1, 1]) {
       const wx = p.x + nx * side * offset;
       const wz = p.z + nz * side * offset;
-      const wy = sampleTerrain(wx, wz).height;
+      const ts = sampleTerrain(wx, wz);
+      // Never spawn roadside props/colliders on top of overlapping branch roads
+      if (ts.roadDistance < 8.5) continue;
+      const wy = ts.height;
 
       // street_kit barriers & snow fences are 4 m wide along X -> rotate +PI/2 so long axis runs parallel to road
       const alignYaw = useStreetKit ? yaw + Math.PI * 0.5 + (side < 0 ? Math.PI : 0) : yaw;
@@ -422,12 +428,12 @@ export function populateAlpineWorld(
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
 
-      if (s > 0.42 && s < 0.58) {
+      if (s > 0.42 && s < 0.58 && !inTunnelBore) {
         barrierMats.push(dummy.matrix.clone());
-      } else if (i % 12 === 0) {
+      } else if (!inTunnelBore && propStep % 2 === 0) {
         fenceMats.push(dummy.matrix.clone());
       }
-      if (i % 18 === 0) {
+      if (!inTunnelBore && propStep % 3 === 0) {
         dummy.position.set(wx, useStreetKit ? wy - 0.04 : wy + 2.2, wz);
         dummy.rotation.set(0, yaw, 0);
         dummy.updateMatrix();
@@ -600,13 +606,18 @@ export function populateAlpineWorld(
         // Place cobrahead streetlamp pointing inward over the road on both shoulders
         const lx = p.x + nx * side * 11.4;
         const lz = p.z + nz * side * 11.4;
-        const ly = sampleTerrain(lx, lz).height;
+        const lts = sampleTerrain(lx, lz);
         const toRoadYaw = Math.atan2(-nx * side, -nz * side);
-        dummy.position.set(lx, ly - 0.08, lz);
-        dummy.rotation.set(0, toRoadYaw, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        streetLampMats.push(dummy.matrix.clone());
+        if (lts.roadDistance >= 8.5) {
+          const ly = lts.height;
+          dummy.position.set(lx, ly - 0.08, lz);
+          dummy.rotation.set(0, toRoadYaw, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          streetLampMats.push(dummy.matrix.clone());
+          // Solid streetlamp pole base column collider for EVERY placed lamp
+          addStaticYawBox(0.28, 4.2, 0.28, lx, ly + 4.1, lz, toRoadYaw, 0.25, 0.16, 'metal');
+        }
 
         // Space heavy-greebled buildings comfortably off-road so footprints never clip each other
         if (Math.round(s * 1000) % 2 === 0 && side === 1) continue;
@@ -634,9 +645,6 @@ export function populateAlpineWorld(
           warehouseMats.push(dummy.matrix.clone());
           addStaticYawBox(12.0 * bScale, 6.2 * bScale, 8.0 * bScale, bx, by + 5.7 * bScale, bz, bYaw, 0.25, 0.14, 'metal');
         }
-
-        // Solid streetlamp pole base column collider
-        addStaticYawBox(0.28, 4.2, 0.28, lx, ly + 4.1, lz, toRoadYaw, 0.25, 0.16, 'metal');
 
         dummy.position.set(bx, by + 0.08, bz);
         dummy.scale.set(18 * bScale, 1.0, 14 * bScale);
@@ -778,7 +786,8 @@ export function populateAlpineWorld(
     speedKmh: number,
     debrisPool: DebrisPool,
   ): void => {
-    if (treeSnowSpots.length === 0 || speedKmh < 12) return;
+    if (treeSnowSpots.length === 0) return;
+    const canTrigger = speedKmh >= 12;
     const triggerRadiusSq = 13.5 * 13.5;
 
     for (let i = 0; i < treeSnowSpots.length; i++) {
@@ -796,6 +805,7 @@ export function populateAlpineWorld(
         continue;
       }
 
+      if (!canTrigger) continue;
       const dx = sp.x - carPos.x;
       const dz = sp.z - carPos.z;
       if (dx * dx + dz * dz > triggerRadiusSq) continue;

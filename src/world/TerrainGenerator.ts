@@ -148,7 +148,7 @@ export function buildAlpineStageTerrain(jolt: JoltManager, scene: THREE.Scene): 
 
     // Determine surface ID cleanly across road, shoulder powder, and lake (no q.s seams)
     let surfaceId: SurfaceId = q.surfaceId;
-    if (dist > hw * 0.94 && dist <= hw + 14) {
+    if (dist > hw * 1.0 && dist <= hw + 14) {
       surfaceId = lakeFactor > 0.35 ? SURFACE_IDS.PACKED_SNOW : SURFACE_IDS.DEEP_POWDER;
     } else if (dist > hw + 14) {
       surfaceId = SURFACE_IDS.DEEP_POWDER;
@@ -290,12 +290,13 @@ export function buildAlpineStageTerrain(jolt: JoltManager, scene: THREE.Scene): 
       }
     }
 
-    // Matching Jolt HeightFieldShape tile (64 x 64, mBlockSize = 2, 2.0 m spacing)
+    // Matching Jolt HeightFieldShape tile (64 x 64, mBlockSize = 2, 2.0 m spacing, 16-bit precision!)
     const hfSettings = new Jolt.HeightFieldShapeSettings();
-    hfSettings.mOffset = new Jolt.Vec3(originX, 0, originZ);
-    hfSettings.mScale = new Jolt.Vec3(GRID_STEP, 1.0, GRID_STEP);
+    hfSettings.mOffset.Set(originX, 0, originZ);
+    hfSettings.mScale.Set(GRID_STEP, 1.0, GRID_STEP);
     hfSettings.mSampleCount = SAMPLE_COUNT;
     hfSettings.mBlockSize = 2;
+    hfSettings.mBitsPerSample = 16;
     hfSettings.mMinHeightValue = minH - 1.0;
     hfSettings.mMaxHeightValue = maxH + 1.0;
     hfSettings.mHeightSamples.clear();

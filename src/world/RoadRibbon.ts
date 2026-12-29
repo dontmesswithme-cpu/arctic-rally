@@ -489,8 +489,8 @@ function patchSnowRoadMaterial(
                   float curDepth = 0.0;
                   vec2 curUv = baseUv;
                   for (int i = 0; i < 6; i++) {
-                    float h = 1.0 - texture2D(uTrackTex, clamp(curUv, 0.002, 0.998)).r;
-                    if (curDepth >= h) break;
+                    float rutDepth = texture2D(uTrackTex, clamp(curUv, 0.002, 0.998)).r;
+                    if (curDepth >= rutDepth) break;
                     curUv += stepUv;
                     curDepth += layerDepth;
                   }
@@ -1065,7 +1065,7 @@ export function buildRoadRibbon(
     return { mat: snowRoadMat, key: 'snow' };
   };
 
-  const emitPartitioned = (stations: Station[], prefix: string): void => {
+  const emitPartitioned = (stations: Station[], prefix: string, yLift = 0): void => {
     let start = 0;
     let partIdx = 0;
     while (start < stations.length - 1) {
@@ -1074,9 +1074,15 @@ export function buildRoadRibbon(
       while (end < stations.length - 1 && matForSurface(stations[end].surfaceId).key === key) {
         end++;
       }
-      // Overlap 1 station with next segment to prevent seam cracks
+      // Overlap 1 station with next segment to prevent seam cracks; skip zero-length degenerate slices
       const slice = stations.slice(start, Math.min(stations.length, end + 1));
-      buildStrip(slice, mat, `${prefix}_${key}_${partIdx++}`);
+      if (slice.length > 2 || (slice.length === 2 && Math.hypot(slice[1].x - slice[0].x, slice[1].z - slice[0].z) > 0.25)) {
+        buildStrip(slice, mat, `${prefix}_${key}_${partIdx++}`);
+        if (yLift !== 0) {
+          const added = group.children[group.children.length - 1];
+          if (added) added.position.y += yLift;
+        }
+      }
       start = end;
     }
   };
@@ -1106,11 +1112,14 @@ export function buildRoadRibbon(
   );
   if (splines.isClosed && mainStations.length > 1) {
     const first = mainStations[0];
-    mainStations.push({ ...first, distM: splines.totalLengthM });
+    const last = mainStations[mainStations.length - 1];
+    if (Math.hypot(first.x - last.x, first.z - last.z) > 0.5) {
+      mainStations.push({ ...first, distM: splines.totalLengthM });
+    }
   }
   emitPartitioned(mainStations, 'RoadRibbon_Main');
 
-  // All 5 branch splits
+  // All 5 branch splits (+0.015 m vertical bias prevents Z-fighting at all 10 junctions)
   for (const br of splines.branches) {
     const brStations = sampleCurveToStations(
       br.curve,
@@ -1118,7 +1127,7 @@ export function buildRoadRibbon(
       () => br.halfWidth,
       () => br.surfaceId,
     );
-    emitPartitioned(brStations, `RoadRibbon_Branch_${br.id}`);
+    emitPartitioned(brStations, `RoadRibbon_Branch_${br.id}`, 0.015);
   }
 
   // Reflective Arctic Rally Marker Stakes lining BOTH edges of the road for crisp corner sightlines!
@@ -1138,8 +1147,10 @@ export function buildRoadRibbon(
       for (const side of [-1, 1]) {
         const wx = curr.x + curr.nx * side * offset;
         const wz = curr.z + curr.nz * side * offset;
-        const wy = sampleTerrain(wx, wz).height;
-        stakePositions.push({ x: wx, y: wy, z: wz, nx: curr.nx, nz: curr.nz, side });
+        const ts = sampleTerrain(wx, wz);
+        // Skip stakes sitting inside any overlapping branch road junction
+        if (ts.roadDistance < curr.halfW + 0.45) continue;
+        stakePositions.push({ x: wx, y: ts.height, z: wz, nx: curr.nx, nz: curr.nz, side });
       }
     }
   }
