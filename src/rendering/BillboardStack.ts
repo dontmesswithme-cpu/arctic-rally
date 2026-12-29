@@ -8,6 +8,7 @@ export interface BillboardStackSystem {
   group: THREE.Group;
   setCrossedCardsEnabled(on: boolean): void;
   setClassicBillboardsEnabled(on: boolean): void;
+  setMobileMode(on: boolean): void;
   setFog(colorHex: number, density: number): void;
   getStats(): {
     crossedCardsCount: number;
@@ -520,6 +521,9 @@ export function buildBillboardStack(
       if (classicTreeMesh) classicTreeMesh.visible = on;
       if (haloMesh) haloMesh.visible = on;
       lastCam.set(Infinity, Infinity, Infinity);
+    },
+    setMobileMode(on: boolean) {
+      if (crossedMesh) crossedMesh.castShadow = !on;
     },
     setFog(colorHex: number, density: number) {
       if (classicTreeMesh) {

@@ -49,6 +49,7 @@ export class SectorOcclusion {
   private lastCell = -1;
   private visibleCount = 0;
   private occludedCount = 0;
+  private readonly registeredSet = new Set<THREE.Object3D>();
   private readonly pvsVisibleSet = new Set<THREE.Object3D>();
 
   constructor(
@@ -65,7 +66,14 @@ export class SectorOcclusion {
     for (const rootGroup of groups) {
       rootGroup.updateMatrixWorld(true);
       for (const child of rootGroup.children) {
-        if (child.name.startsWith('OuterMountainSkirt') || child.name === 'AO_Static_Layer') {
+        this.registeredSet.add(child);
+        if (
+          child.name.startsWith('OuterMountainSkirt') ||
+          child.name === 'AO_Static_Layer' ||
+          child.name.startsWith('RoadRibbon_') ||
+          child.name.startsWith('RallyRoadStakes') ||
+          child.name.startsWith('ValleyFloor')
+        ) {
           this.items.push({ obj: child, pvsMask: 0x1ffffff, alwaysVisible: true, cx: 0, cz: 0, radius: 0, objS: 0, isTunnelObj: false });
           continue;
         }
@@ -195,9 +203,9 @@ export class SectorOcclusion {
     }
   }
 
-  /** Returns whether this object is permitted by the active PVS cell. */
+  /** Returns whether this object is permitted by the active PVS cell. Unregistered objects default visible. */
   isObjectVisible(obj: THREE.Object3D): boolean {
-    if (this.lastCell < 0) return true;
+    if (this.lastCell < 0 || !this.registeredSet.has(obj)) return true;
     return this.pvsVisibleSet.has(obj);
   }
 

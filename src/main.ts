@@ -384,7 +384,11 @@ async function boot(): Promise<void> {
   // Phase 3 Step 2: 25-cell track-spline PVS & tunnel/town portal occlusion culling
   const sectorOcclusion =
     stageWorld && populated
-      ? new SectorOcclusion(stageWorld.splines, [stageWorld.group, populated.group], activePreset.pvs)
+      ? new SectorOcclusion(
+          stageWorld.splines,
+          [stageWorld.group, populated.group, ...(roadRibbon ? [roadRibbon.group] : [])],
+          activePreset.pvs,
+        )
       : null;
 
   // Phase 4 Step 3: THREE.BatchedMesh consolidation for custom Car v2 multi-material static sub-meshes
@@ -439,6 +443,7 @@ async function boot(): Promise<void> {
 
   const applyQualityPreset = (id: QualityPresetId, persist = true): void => {
     const preset = QUALITY_PRESETS[id];
+    const isMobile = id === 'mobile';
     activePresetId = id;
     activePreset = preset;
     if (persist) saveQualityPreset(id);
@@ -459,18 +464,22 @@ async function boot(): Promise<void> {
     ShaderUniformBus.uMotionBlurEnabled.value = preset.motionBlurEnabled ? 1.0 : 0.0;
     sunFlare.setEnabled(preset.sunFlareEnabled);
 
+    renderer.camera.getWorldDirection(blizzardFwdTmp);
+    lodManager?.setConeCull(isMobile);
     lodManager?.applyPreset(preset.lod);
     car.getWorldPosition(carWorldPos);
-    lodManager?.update(carWorldPos, renderer.camera.position, true);
+    lodManager?.update(carWorldPos, renderer.camera.position, true, blizzardFwdTmp);
 
     sectorOcclusion?.applyPreset(preset.pvs);
     sectorOcclusion?.update(getProgressSRef());
 
     const fogColorHex = ShaderUniformBus.uHDRIEnabled.value >= 0.5 ? 0x2f435e : 0x20324a;
+    octaImpostors?.setConeCull(isMobile);
     octaImpostors?.setDistanceRange(preset.lod.impostorMinDist, preset.lod.impostorMaxDist);
     octaImpostors?.setFog(fogColorHex, preset.fogDensity);
-    octaImpostors?.update(renderer.camera.position);
+    octaImpostors?.update(renderer.camera.position, blizzardFwdTmp);
 
+    billboardStack?.setMobileMode(isMobile);
     billboardStack?.setClassicBillboardsEnabled(preset.classicTreeBillboards);
     billboardStack?.setFog(fogColorHex, preset.fogDensity);
     billboardStack?.update(renderer.camera.position);
@@ -616,9 +625,10 @@ async function boot(): Promise<void> {
       sectorOcclusion?.update(currentProgressS);
       csm.update(carWorldPos, renderer.camera, ShaderUniformBus.uCSMEnabled.value >= 0.5);
       occlusionCuller?.update(renderer.camera);
-      lodManager?.update(carWorldPos, renderer.camera.position);
+      renderer.camera.getWorldDirection(blizzardFwdTmp);
+      lodManager?.update(carWorldPos, renderer.camera.position, false, blizzardFwdTmp);
       skylineReport.update(renderer.camera.position);
-      octaImpostors?.update(renderer.camera.position);
+      octaImpostors?.update(renderer.camera.position, blizzardFwdTmp);
       billboardStack?.update(renderer.camera.position);
       tireTracks.update(renderer.webgl, car);
       aoSystem.update(car, sampleGroundY);

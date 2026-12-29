@@ -141,9 +141,12 @@ export class ShadowCascadeSystem {
   update(carPos: THREE.Vector3, camera: THREE.Camera, enabled: boolean): void {
     if (enabled !== this.lastEnabled) {
       this.lastEnabled = enabled;
-      for (const c of this.cascades) {
-        c.light.shadow.intensity = enabled ? c.config.shadowIntensity : 0.0;
-        if (enabled) c.initialized = false;
+      for (let i = 0; i < this.cascades.length; i++) {
+        const c = this.cascades[i];
+        const active = enabled && !(this.lowSpecMode && i > 0);
+        c.light.castShadow = active;
+        c.light.shadow.intensity = active ? c.config.shadowIntensity : 0.0;
+        if (active) c.initialized = false;
       }
       if (!enabled) {
         this.renderer.shadowMap.needsUpdate = false;
@@ -161,17 +164,20 @@ export class ShadowCascadeSystem {
       const cfg = entry.config;
 
       if (this.lowSpecMode && i > 0) {
+        entry.light.castShadow = false;
         entry.light.shadow.intensity = 0.0;
         entry.light.shadow.needsUpdate = false;
         continue;
       } else if (enabled) {
+        entry.light.castShadow = true;
         entry.light.shadow.intensity = cfg.shadowIntensity;
       }
 
       let shouldUpdate = !entry.initialized;
       if (!shouldUpdate) {
-        if (cfg.updateEveryNFrames > 0) {
-          shouldUpdate = this.frameIndex % cfg.updateEveryNFrames === 0;
+        const updateEvery = this.lowSpecMode && i === 0 ? 2 : cfg.updateEveryNFrames;
+        if (updateEvery > 0) {
+          shouldUpdate = this.frameIndex % updateEvery === 0;
         } else if (cfg.moveThresholdM > 0) {
           shouldUpdate = entry.anchor.distanceToSquared(carPos) > cfg.moveThresholdM * cfg.moveThresholdM;
         }
@@ -187,7 +193,8 @@ export class ShadowCascadeSystem {
       tmpFocus.copy(carPos).addScaledVector(tmpForward, forwardBias);
 
       // Snap target onto light-space texel grid to eliminate shadow edge swimming
-      const texelSize = (cfg.halfSize * 2) / cfg.mapSize;
+      const activeMapSize = entry.light.shadow.mapSize.x || cfg.mapSize;
+      const texelSize = (cfg.halfSize * 2) / activeMapSize;
       const projX = Math.round(tmpFocus.dot(lightRight) / texelSize) * texelSize;
       const projY = Math.round(tmpFocus.dot(lightUp) / texelSize) * texelSize;
       const projZ = tmpFocus.dot(this.sunDir);
@@ -222,8 +229,25 @@ export class ShadowCascadeSystem {
     this.lowSpecMode = enabled;
     for (let i = 0; i < this.cascades.length; i++) {
       const entry = this.cascades[i];
-      entry.light.shadow.intensity =
-        !this.lastEnabled || (enabled && i > 0) ? 0.0 : entry.config.shadowIntensity;
+      if (i === 0) {
+        const targetSize = enabled ? 1024 : entry.config.mapSize;
+        if (entry.light.shadow.mapSize.x !== targetSize) {
+          entry.light.shadow.mapSize.set(targetSize, targetSize);
+          entry.light.shadow.map?.dispose();
+          entry.light.shadow.map = null;
+          entry.initialized = false;
+        }
+        entry.light.castShadow = this.lastEnabled;
+      } else if (enabled) {
+        entry.light.castShadow = false;
+        entry.light.shadow.map?.dispose();
+        entry.light.shadow.map = null;
+        entry.light.shadow.intensity = 0.0;
+        continue;
+      } else {
+        entry.light.castShadow = this.lastEnabled;
+      }
+      entry.light.shadow.intensity = !this.lastEnabled ? 0.0 : entry.config.shadowIntensity;
       if (!enabled) entry.initialized = false;
     }
   }

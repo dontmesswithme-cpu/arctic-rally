@@ -42,22 +42,21 @@ const MAX_DIST_BY_PREFIX: ReadonlyArray<{ prefix: string; maxDist: number; kind:
   { prefix: 'TunnelJetFan', maxDist: 6000, kind: 'prop' },
 ];
 
-const REBUCKET_DIST_SQ = 18 * 18;
+const REBUCKET_DIST_SQ = 12 * 12;
+const NEAR_SAFE_DIST_SQ = 42 * 42; // 360-deg shadow/turn safety ring around car
 
 /**
- * Phase 3 Step 4: Distance-Bucketed Instanced LOD & Micro-Greeble Culling.
- * Preserves Step 3 instancing benefits by compacting active instances in-place into
- * pre-allocated Float32Arrays only when the car moves > 18 m (0 ms on most frames).
- * - PineCrowns: LOD0 full 7-seg cone, LOD1 4-seg pyramid (~29% tris), culled past preset limit.
- * - PineHero_* (GLB): kept full-poly within pineHeroMaxDist; baked 2-tri octahedral impostors take over beyond.
- * - Scatter props (SnowClump / Boulders / Logs / Fences / Barriers / Beacons / Lamps / Fans / HVAC): compacted in-place.
- * - Vehicle mechanical detail shadows: toggled cleanly beyond preset camera distance.
+ * Phase 3 Step 4: Distance-Bucketed Instanced LOD & Per-Instance Frustum-Cone Culling.
+ * Compacts active instances in-place using partial GPU uploads (addUpdateRange) so only
+ * visible instances cross the CPU->GPU bus (zero full-buffer re-upload or GC stalls).
  */
 export class LODManager {
   private readonly compacted: CompactedGroup[] = [];
   private readonly pineLods: PineLODGroup[] = [];
   private readonly disposables: Array<{ dispose(): void }> = [];
   private readonly lastUpdatePos = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private lastCamFwdX = 0;
+  private lastCamFwdZ = 1;
   private readonly tmpMat = new THREE.Matrix4();
   private readonly tmpPos = new THREE.Vector3();
   private totalTracked = 0;
@@ -65,6 +64,7 @@ export class LODManager {
   private pineLod1Count = 0;
   private vehicleDetailActive = true;
   private impostorModeEnabled = true;
+  private coneCullEnabled = false;
   private pineLod0DistSq = 2500 * 2500;
   private pineLod1DistSq = 6000 * 6000;
   private vehicleMicroDistSq = 1000 * 1000;
@@ -111,6 +111,8 @@ export class LODManager {
         srcPositions[i * 3 + 1] = this.tmpPos.y;
         srcPositions[i * 3 + 2] = this.tmpPos.z;
       }
+      // CPU per-instance compaction handles visibility cleanly — disable stale whole-world sphere culling
+      mesh.mesh.frustumCulled = false;
       this.compacted.push({
         mesh: mesh.mesh,
         kind: mesh.kind,
@@ -137,11 +139,12 @@ export class LODManager {
         srcPositions[i * 3 + 2] = this.tmpPos.z;
       }
 
+      lod0Mesh.frustumCulled = false;
       const lod1Mesh = new THREE.InstancedMesh(lod1Geo, lod0Mesh.material, n);
       lod1Mesh.name = `${lod0Mesh.name}_LOD1`;
       lod1Mesh.castShadow = false; // distant LOD1 crowns skip CSM shadow draws
       lod1Mesh.receiveShadow = true;
-      lod1Mesh.frustumCulled = true;
+      lod1Mesh.frustumCulled = false;
       lod1Mesh.count = 0;
       parent.add(lod1Mesh);
 
@@ -151,10 +154,15 @@ export class LODManager {
   }
 
   /**
-   * Re-buckets LOD tiers strictly when car moves > 18 m (0 allocations).
-   * Vehicle micro-detail shadows check camera distance every call in O(1).
+   * Re-buckets LOD tiers strictly when car moves > 12 m or camera yaws > ~22 deg (zero allocations).
+   * Uses addUpdateRange() so only active instance matrices upload to WebGL2.
    */
-  update(carPos: THREE.Vector3, cameraPos: THREE.Vector3, force = false): void {
+  update(
+    carPos: THREE.Vector3,
+    cameraPos: THREE.Vector3,
+    force = false,
+    camFwd?: THREE.Vector3,
+  ): void {
     // Vehicle mechanical detail shadow LOD
     const camDistSq = cameraPos.distanceToSquared(carPos);
     const detailOn = camDistSq <= this.vehicleMicroDistSq;
@@ -169,33 +177,63 @@ export class LODManager {
       }
     }
 
-    if (!force && carPos.distanceToSquared(this.lastUpdatePos) < REBUCKET_DIST_SQ) {
+    let fwdX = this.lastCamFwdX;
+    let fwdZ = this.lastCamFwdZ;
+    let useCone = false;
+    if (this.coneCullEnabled && camFwd) {
+      const fLen = Math.hypot(camFwd.x, camFwd.z);
+      if (fLen > 0.05) {
+        fwdX = camFwd.x / fLen;
+        fwdZ = camFwd.z / fLen;
+        useCone = true;
+      }
+    }
+
+    const yawTurned = useCone && fwdX * this.lastCamFwdX + fwdZ * this.lastCamFwdZ < 0.927;
+    if (!force && !yawTurned && carPos.distanceToSquared(this.lastUpdatePos) < REBUCKET_DIST_SQ) {
       return;
     }
     this.lastUpdatePos.copy(carPos);
+    if (useCone) {
+      this.lastCamFwdX = fwdX;
+      this.lastCamFwdZ = fwdZ;
+    }
 
     let active = 0;
     let lod1Total = 0;
     const cx = carPos.x;
     const cz = carPos.z;
+    const camX = cameraPos.x;
+    const camZ = cameraPos.z;
 
     for (let gi = 0; gi < this.compacted.length; gi++) {
       const g = this.compacted[gi];
       const dst = g.mesh.instanceMatrix.array as Float32Array;
+      const maxDSq = g.maxDistSq;
       let outIdx = 0;
       for (let i = 0; i < g.srcCount; i++) {
-        const dx = g.srcPositions[i * 3] - cx;
-        const dz = g.srcPositions[i * 3 + 2] - cz;
-        if (dx * dx + dz * dz <= g.maxDistSq) {
-          dst.set(g.srcMatrices.subarray(i * 16, i * 16 + 16), outIdx * 16);
-          outIdx++;
+        const px = g.srcPositions[i * 3];
+        const pz = g.srcPositions[i * 3 + 2];
+        const dx = px - cx;
+        const dz = pz - cz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > maxDSq) continue;
+        // Skip instances strictly behind camera beyond near-car shadow ring (42 m)
+        if (useCone && dSq > NEAR_SAFE_DIST_SQ) {
+          const vx = px - camX;
+          const vz = pz - camZ;
+          const vLenSq = vx * vx + vz * vz;
+          const dot = vx * fwdX + vz * fwdZ;
+          if (dot < 0 || dot * dot < vLenSq * 0.015) continue;
         }
+        dst.set(g.srcMatrices.subarray(i * 16, i * 16 + 16), outIdx * 16);
+        outIdx++;
       }
       g.mesh.count = outIdx;
-      g.mesh.instanceMatrix.needsUpdate = true;
+      g.mesh.instanceMatrix.clearUpdateRanges();
       if (outIdx > 0) {
-        g.mesh.computeBoundingBox();
-        g.mesh.computeBoundingSphere();
+        g.mesh.instanceMatrix.addUpdateRange(0, outIdx * 16);
+        g.mesh.instanceMatrix.needsUpdate = true;
       }
       active += outIdx;
     }
@@ -207,9 +245,19 @@ export class LODManager {
       let c0 = 0;
       let c1 = 0;
       for (let i = 0; i < p.srcCount; i++) {
-        const dx = p.srcPositions[i * 3] - cx;
-        const dz = p.srcPositions[i * 3 + 2] - cz;
+        const px = p.srcPositions[i * 3];
+        const pz = p.srcPositions[i * 3 + 2];
+        const dx = px - cx;
+        const dz = pz - cz;
         const dSq = dx * dx + dz * dz;
+        if (dSq > this.pineLod1DistSq) continue;
+        if (useCone && dSq > NEAR_SAFE_DIST_SQ) {
+          const vx = px - camX;
+          const vz = pz - camZ;
+          const vLenSq = vx * vx + vz * vz;
+          const dot = vx * fwdX + vz * fwdZ;
+          if (dot < 0 || dot * dot < vLenSq * 0.015) continue;
+        }
         if (dSq <= this.pineLod0DistSq) {
           dst0.set(p.srcMatrices.subarray(i * 16, i * 16 + 16), c0 * 16);
           c0++;
@@ -219,17 +267,17 @@ export class LODManager {
         }
       }
       p.lod0Mesh.count = c0;
-      p.lod0Mesh.instanceMatrix.needsUpdate = true;
+      p.lod0Mesh.instanceMatrix.clearUpdateRanges();
       if (c0 > 0) {
-        p.lod0Mesh.computeBoundingBox();
-        p.lod0Mesh.computeBoundingSphere();
+        p.lod0Mesh.instanceMatrix.addUpdateRange(0, c0 * 16);
+        p.lod0Mesh.instanceMatrix.needsUpdate = true;
       }
 
       p.lod1Mesh.count = c1;
-      p.lod1Mesh.instanceMatrix.needsUpdate = true;
+      p.lod1Mesh.instanceMatrix.clearUpdateRanges();
       if (c1 > 0) {
-        p.lod1Mesh.computeBoundingBox();
-        p.lod1Mesh.computeBoundingSphere();
+        p.lod1Mesh.instanceMatrix.addUpdateRange(0, c1 * 16);
+        p.lod1Mesh.instanceMatrix.needsUpdate = true;
       }
 
       active += c0 + c1;
@@ -238,6 +286,12 @@ export class LODManager {
 
     this.activeCount = active;
     this.pineLod1Count = lod1Total;
+  }
+
+  /** Enables per-instance camera forward-cone culling (mobile optimization). */
+  setConeCull(enabled: boolean): void {
+    this.coneCullEnabled = enabled;
+    this.lastUpdatePos.set(Infinity, Infinity, Infinity);
   }
 
   /** Applies distance culling thresholds from the active QualityPreset and forces immediate re-bucket. */

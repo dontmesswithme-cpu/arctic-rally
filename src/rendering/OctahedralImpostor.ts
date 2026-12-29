@@ -10,8 +10,9 @@ export interface OctahedralImpostorSystem {
   setEnabled(on: boolean): void;
   setDistanceRange(minDist: number, maxDist: number): void;
   setFog(colorHex: number, density: number): void;
+  setConeCull(enabled: boolean): void;
   getAtlasStats(): { archetypes: number; grid: number; framesPerArchetype: number; activeImpostors: number };
-  update(cameraPos: THREE.Vector3): void;
+  update(cameraPos: THREE.Vector3, camFwd?: THREE.Vector3): void;
   dispose(): void;
 }
 
@@ -520,32 +521,64 @@ export function buildOctahedralImpostors(
   scene.add(group);
 
   const lastCam = new THREE.Vector3(Infinity, Infinity, Infinity);
+  let lastFwdX = 0;
+  let lastFwdZ = 1;
   let minDistSq = 350 * 350;
   let maxDistSq = 1450 * 1450;
+  let coneCullEnabled = false;
 
-  const update = (cameraPos: THREE.Vector3): void => {
+  const update = (cameraPos: THREE.Vector3, camFwd?: THREE.Vector3): void => {
     if (!impostorMesh || !isEnabled) {
       if (impostorMesh) impostorMesh.count = 0;
       activeImpostors = 0;
       return;
     }
-    // Re-compact only after >14 m movement to keep frame time ~0 ms
-    if (lastCam.distanceToSquared(cameraPos) < 14 * 14) return;
-    lastCam.copy(cameraPos);
 
-    let outIdx = 0;
-    for (let i = 0; i < srcCount; i++) {
-      const dx = srcPositions[i * 3] - cameraPos.x;
-      const dy = srcPositions[i * 3 + 1] - cameraPos.y;
-      const dz = srcPositions[i * 3 + 2] - cameraPos.z;
-      const dSq = dx * dx + dy * dy + dz * dz;
-      if (dSq >= minDistSq && dSq <= maxDistSq) {
-        tmpM.fromArray(srcMatrices, i * 16);
-        impostorMesh.setMatrixAt(outIdx++, tmpM);
+    let fwdX = lastFwdX;
+    let fwdZ = lastFwdZ;
+    let useCone = false;
+    if (coneCullEnabled && camFwd) {
+      const fLen = Math.hypot(camFwd.x, camFwd.z);
+      if (fLen > 0.05) {
+        fwdX = camFwd.x / fLen;
+        fwdZ = camFwd.z / fLen;
+        useCone = true;
       }
     }
+
+    const yawTurned = useCone && fwdX * lastFwdX + fwdZ * lastFwdZ < 0.927;
+    // Re-compact only after >12 m movement or >22 deg yaw to keep frame time ~0 ms
+    if (!yawTurned && lastCam.distanceToSquared(cameraPos) < 12 * 12) return;
+    lastCam.copy(cameraPos);
+    if (useCone) {
+      lastFwdX = fwdX;
+      lastFwdZ = fwdZ;
+    }
+
+    const dst = impostorMesh.instanceMatrix.array as Float32Array;
+    const camX = cameraPos.x;
+    const camY = cameraPos.y;
+    const camZ = cameraPos.z;
+    let outIdx = 0;
+    for (let i = 0; i < srcCount; i++) {
+      const dx = srcPositions[i * 3] - camX;
+      const dy = srcPositions[i * 3 + 1] - camY;
+      const dz = srcPositions[i * 3 + 2] - camZ;
+      const dSq = dx * dx + dy * dy + dz * dz;
+      if (dSq < minDistSq || dSq > maxDistSq) continue;
+      if (useCone) {
+        const dot = dx * fwdX + dz * fwdZ;
+        if (dot < 0 || dot * dot < (dx * dx + dz * dz) * 0.015) continue;
+      }
+      dst.set(srcMatrices.subarray(i * 16, i * 16 + 16), outIdx * 16);
+      outIdx++;
+    }
     impostorMesh.count = outIdx;
-    impostorMesh.instanceMatrix.needsUpdate = true;
+    impostorMesh.instanceMatrix.clearUpdateRanges();
+    if (outIdx > 0) {
+      impostorMesh.instanceMatrix.addUpdateRange(0, outIdx * 16);
+      impostorMesh.instanceMatrix.needsUpdate = true;
+    }
     activeImpostors = outIdx;
   };
 
@@ -579,6 +612,10 @@ export function buildOctahedralImpostors(
       if (!impostorMat) return;
       impostorMat.uniforms.uFogColor.value.setHex(colorHex);
       impostorMat.uniforms.uFogDensity.value = density;
+    },
+    setConeCull(enabled: boolean) {
+      coneCullEnabled = enabled;
+      lastCam.set(Infinity, Infinity, Infinity);
     },
     getAtlasStats: () => ({
       archetypes: 1,
