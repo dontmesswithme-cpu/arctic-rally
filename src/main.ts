@@ -157,7 +157,7 @@ async function boot(): Promise<void> {
     // Download all 4 Blender GLB kits concurrently while building terrain & Jolt heightfields
     const kitsPromise = loadWorldAssetKits(renderer.webgl);
     setLoading('Generating alpine terrain & Jolt heightfields…', 50);
-    stageWorld = buildAlpineStageTerrain(jolt, renderer.scene);
+    stageWorld = buildAlpineStageTerrain(jolt, renderer.scene, activePreset.terrainVisIntervals);
     world = stageWorld;
     setLoading('Sculpting rally roadbed & corner stakes…', 58);
     roadRibbon = buildRoadRibbon(
@@ -377,17 +377,15 @@ async function boot(): Promise<void> {
   const frustumAudit = runFrustumAudit(renderer.scene);
 
   // Phase 3 Step 4: Distance-bucketed instanced LOD & micro-greeble compaction
+  // IMPORTANT: construct LODManager here to snapshot full srcMatrices, but defer initial
+  // compaction until AFTER OctahedralImpostor / BillboardStack read full PineHero_* transforms.
   const lodManager = stageWorld ? new LODManager(renderer.scene, car.rig) : null;
-  lodManager?.applyPreset(activePreset.lod);
-  car.getWorldPosition(carWorldPos);
-  lodManager?.update(carWorldPos, renderer.camera.position, true);
 
   // Phase 3 Step 2: 25-cell track-spline PVS & tunnel/town portal occlusion culling
   const sectorOcclusion =
     stageWorld && populated
       ? new SectorOcclusion(stageWorld.splines, [stageWorld.group, populated.group], activePreset.pvs)
       : null;
-  sectorOcclusion?.update(0);
 
   // Phase 4 Step 3: THREE.BatchedMesh consolidation for custom Car v2 multi-material static sub-meshes
   const carBatchReport = batchStaticCarRig(car.rig);
@@ -423,6 +421,7 @@ async function boot(): Promise<void> {
           Boolean(worldKits?.foliage.pineSmall),
         )
       : null;
+  billboardStack?.setClassicBillboardsEnabled(activePreset.classicTreeBillboards);
   billboardStack?.update(renderer.camera.position);
 
   // Phase 4 Step 1 & 2: Unified Flat 3D Spatial BVH + Exact Frustum & Conservative Hi-Z Occlusion Culler
@@ -466,6 +465,9 @@ async function boot(): Promise<void> {
 
     octaImpostors?.setDistanceRange(preset.lod.impostorMinDist, preset.lod.impostorMaxDist);
     octaImpostors?.update(renderer.camera.position);
+
+    billboardStack?.setClassicBillboardsEnabled(preset.classicTreeBillboards);
+    billboardStack?.update(renderer.camera.position);
   };
   applyQualityPreset(activePresetId, false);
 

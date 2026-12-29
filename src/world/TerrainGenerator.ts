@@ -82,7 +82,11 @@ export interface StageWorld extends WorldEnvironment {
  * Both visual chunks and Jolt HeightFieldShapes sample sampleTerrain(x, z) identically
  * with 126 m x 126 m chunks, 64 x 64 samples, 2.0 m spacing, and shared boundary edges.
  */
-export function buildAlpineStageTerrain(jolt: JoltManager, scene: THREE.Scene): StageWorld {
+export function buildAlpineStageTerrain(
+  jolt: JoltManager,
+  scene: THREE.Scene,
+  visIntervals = 63,
+): StageWorld {
   const splines = new StageSplines();
   const group = new THREE.Group();
   group.name = 'AlpineStageTerrain';
@@ -199,7 +203,7 @@ export function buildAlpineStageTerrain(jolt: JoltManager, scene: THREE.Scene): 
     }),
   );
 
-  const VIS_INTERVALS = 63; // 64 x 64 visual vertices = 2.0 m ultra-crisp grid (matches Jolt heightfield)
+  const VIS_INTERVALS = Math.max(15, Math.min(63, Math.round(visIntervals))); // 64x64 desktop, 32x32 mobile (Jolt physics always 64x64)
   const VIS_SAMPLES = VIS_INTERVALS + 1;
   const VIS_STEP = CHUNK_SIZE / VIS_INTERVALS;
 

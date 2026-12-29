@@ -4,6 +4,7 @@ export interface LODDistanceConfig {
   maxPropDist: number;
   pineLod0Dist: number;
   pineLod1Dist: number;
+  pineHeroMaxDist: number;
   vehicleMicroDist: number;
   impostorMinDist: number;
   impostorMaxDist: number;
@@ -29,6 +30,8 @@ export interface QualityPresetConfig {
   cameraFar: number;
   fogDensity: number;
   maxAnisotropy: number;
+  terrainVisIntervals: number;
+  classicTreeBillboards: boolean;
   lowSpecShadows: boolean;
   drsEnabled: boolean;
   hiZEnabled: boolean;
@@ -47,37 +50,40 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
   mobile: {
     id: 'mobile',
     label: 'Mobile',
-    maxDpr: 1.5,
+    maxDpr: 2.0, // Keep crisp high-res sharpness; DRS steps down dynamically if needed
     msaaSamples: 0,
     bloomLevels: 3,
     bloomEnabled: false,
-    cameraFar: 2200,
-    fogDensity: 0.00072,
-    maxAnisotropy: 4,
+    cameraFar: 1600,
+    fogDensity: 0.00085,
+    maxAnisotropy: 16, // Keep crisp high-quality textures on mobile
+    terrainVisIntervals: 31, // 32x32 visual grid (~76% fewer terrain tris; Jolt physics stays 64x64)
+    classicTreeBillboards: false, // Cull 1.2-3.8 km far cards behind mobile fog
     lowSpecShadows: true,
     drsEnabled: true,
-    hiZEnabled: false, // Tight PVS + frustum culling beats CPU Hi-Z raster on phone CPUs
+    hiZEnabled: true, // High culling (PVS + frustum + Hi-Z)
     volumetricLightsEnabled: false,
     motionBlurEnabled: false,
     sunFlareEnabled: false,
     blizzardDensity: 0.28,
     allowPhotoMode: false,
     lod: {
-      maxPropDist: 220,
-      pineLod0Dist: 72,
-      pineLod1Dist: 250,
-      vehicleMicroDist: 28,
-      impostorMinDist: 75,
-      impostorMaxDist: 380,
+      maxPropDist: 165,
+      pineLod0Dist: 28,
+      pineLod1Dist: 92,
+      pineHeroMaxDist: 36, // High-poly GLB pines within 36 m; 2-tri baked impostors take over past 32 m
+      vehicleMicroDist: 22,
+      impostorMinDist: 32,
+      impostorMaxDist: 260,
     },
     pvs: {
-      tunnelSameDist: 280,
-      tunnelOtherDist: 180,
-      townDist: 320,
-      openDist: 420,
-      tunnelDeltaS: 0.09,
-      townDeltaS: 0.11,
-      openDeltaS: 0.14,
+      tunnelSameDist: 220,
+      tunnelOtherDist: 150,
+      townDist: 260,
+      openDist: 320,
+      tunnelDeltaS: 0.07,
+      townDeltaS: 0.09,
+      openDeltaS: 0.11,
     },
   },
   balanced: {
@@ -90,6 +96,8 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
     cameraFar: 12000,
     fogDensity: 0.00022,
     maxAnisotropy: 8,
+    terrainVisIntervals: 63,
+    classicTreeBillboards: true,
     lowSpecShadows: false,
     drsEnabled: true,
     hiZEnabled: true,
@@ -102,6 +110,7 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
       maxPropDist: 900,
       pineLod0Dist: 320,
       pineLod1Dist: 1100,
+      pineHeroMaxDist: 6000,
       vehicleMicroDist: 120,
       impostorMinDist: 280,
       impostorMaxDist: 1050,
@@ -126,6 +135,8 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
     cameraFar: 60000,
     fogDensity: 0.000056,
     maxAnisotropy: 16,
+    terrainVisIntervals: 63,
+    classicTreeBillboards: true,
     lowSpecShadows: false,
     drsEnabled: false,
     hiZEnabled: true,
@@ -138,6 +149,7 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
       maxPropDist: 6000,
       pineLod0Dist: 2500,
       pineLod1Dist: 6000,
+      pineHeroMaxDist: 6000,
       vehicleMicroDist: 1000,
       impostorMinDist: 350,
       impostorMaxDist: 1450,

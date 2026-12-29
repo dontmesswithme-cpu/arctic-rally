@@ -3,6 +3,7 @@ import type { HeroCarRig } from '@vehicle/HeroCarMesh';
 
 interface CompactedGroup {
   mesh: THREE.InstancedMesh;
+  kind: 'prop' | 'heroPine';
   maxDistSq: number;
   srcCount: number;
   /** Flattened 16-float matrices in original order (zero GC). */
@@ -27,12 +28,19 @@ export interface LODStats {
   vehicleDetailActive: boolean;
 }
 
-const MAX_DIST_BY_PREFIX: ReadonlyArray<{ prefix: string; maxDist: number }> = [
-  { prefix: 'PineTrunks', maxDist: 6000 },
-  { prefix: 'TownHVAC', maxDist: 6000 },
-  { prefix: 'StreetLampHeads', maxDist: 6000 },
-  { prefix: 'SnowFences', maxDist: 6000 },
-  { prefix: 'HazardBeacons', maxDist: 6000 },
+const MAX_DIST_BY_PREFIX: ReadonlyArray<{ prefix: string; maxDist: number; kind: 'prop' | 'heroPine' }> = [
+  { prefix: 'PineHero_', maxDist: 6000, kind: 'heroPine' },
+  { prefix: 'PineTrunks', maxDist: 6000, kind: 'prop' },
+  { prefix: 'SnowClump_', maxDist: 6000, kind: 'prop' },
+  { prefix: 'BoulderA', maxDist: 6000, kind: 'prop' },
+  { prefix: 'BoulderB', maxDist: 6000, kind: 'prop' },
+  { prefix: 'FallenLog', maxDist: 6000, kind: 'prop' },
+  { prefix: 'TownHVAC', maxDist: 6000, kind: 'prop' },
+  { prefix: 'StreetLamp', maxDist: 6000, kind: 'prop' },
+  { prefix: 'SnowFence', maxDist: 6000, kind: 'prop' },
+  { prefix: 'JerseyBarrier', maxDist: 6000, kind: 'prop' },
+  { prefix: 'HazardBeacon', maxDist: 6000, kind: 'prop' },
+  { prefix: 'TunnelJetFan', maxDist: 6000, kind: 'prop' },
 ];
 
 const REBUCKET_DIST_SQ = 18 * 18;
@@ -42,7 +50,8 @@ const REBUCKET_DIST_SQ = 18 * 18;
  * Preserves Step 3 instancing benefits by compacting active instances in-place into
  * pre-allocated Float32Arrays only when the car moves > 18 m (0 ms on most frames).
  * - PineCrowns: LOD0 full 7-seg cone, LOD1 4-seg pyramid (~29% tris), culled past preset limit.
- * - PineTrunks / TownHVAC / SnowFences / Beacons / LampHeads: distance-compacted strictly in-place.
+ * - PineHero_* (GLB): kept full-poly within pineHeroMaxDist; baked 2-tri octahedral impostors take over beyond.
+ * - Scatter props (SnowClump / Boulders / Logs / Fences / Barriers / Beacons / Lamps / Fans / HVAC): compacted in-place.
  * - Vehicle mechanical detail shadows: toggled cleanly beyond preset camera distance.
  */
 export class LODManager {
@@ -75,7 +84,7 @@ export class LODManager {
     this.disposables.push(lod1Geo);
 
     const pineTargets: THREE.InstancedMesh[] = [];
-    const compactTargets: Array<{ mesh: THREE.InstancedMesh; maxDist: number }> = [];
+    const compactTargets: Array<{ mesh: THREE.InstancedMesh; maxDist: number; kind: 'prop' | 'heroPine' }> = [];
 
     scene.traverse((obj) => {
       if (!(obj instanceof THREE.InstancedMesh)) return;
@@ -85,7 +94,7 @@ export class LODManager {
       }
       for (const rule of MAX_DIST_BY_PREFIX) {
         if (obj.name.startsWith(rule.prefix)) {
-          compactTargets.push({ mesh: obj, maxDist: rule.maxDist });
+          compactTargets.push({ mesh: obj, maxDist: rule.maxDist, kind: rule.kind });
           return;
         }
       }
@@ -105,6 +114,7 @@ export class LODManager {
       }
       this.compacted.push({
         mesh: mesh.mesh,
+        kind: mesh.kind,
         maxDistSq: mesh.maxDist * mesh.maxDist,
         srcCount: n,
         srcMatrices,
@@ -236,11 +246,14 @@ export class LODManager {
     maxPropDist: number;
     pineLod0Dist: number;
     pineLod1Dist: number;
+    pineHeroMaxDist?: number;
     vehicleMicroDist: number;
   }): void {
     const propDistSq = cfg.maxPropDist * cfg.maxPropDist;
+    const heroPineDist = cfg.pineHeroMaxDist ?? 6000;
+    const heroPineDistSq = heroPineDist * heroPineDist;
     for (let i = 0; i < this.compacted.length; i++) {
-      this.compacted[i].maxDistSq = propDistSq;
+      this.compacted[i].maxDistSq = this.compacted[i].kind === 'heroPine' ? heroPineDistSq : propDistSq;
     }
     this.pineLod0DistSq = cfg.pineLod0Dist * cfg.pineLod0Dist;
     this.pineLod1DistSq = cfg.pineLod1Dist * cfg.pineLod1Dist;

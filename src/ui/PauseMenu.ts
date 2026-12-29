@@ -187,7 +187,7 @@ export class PauseMenu {
           this.callbacks.onSelectQualityPreset?.(p.id);
           this.syncSettingsUI();
           if (this.qualityNote) {
-            this.qualityNote.textContent = `Applied ${p.label}. Reload to rebuild MSAA/bloom buffers.`;
+            this.qualityNote.textContent = `Applied ${p.label}. Reload to rebuild terrain/MSAA/bloom.`;
           }
         });
         seg.append(btn);
@@ -195,7 +195,7 @@ export class PauseMenu {
       }
       this.qualityNote = document.createElement('div');
       this.qualityNote.className = 'pause-note';
-      this.qualityNote.textContent = 'Culling, fog, shadows & DRS update live.';
+      this.qualityNote.textContent = 'Culling, fog, LOD, shadows & DRS update live.';
       qualityGroup.append(qHead, seg, this.qualityNote);
     }
 
